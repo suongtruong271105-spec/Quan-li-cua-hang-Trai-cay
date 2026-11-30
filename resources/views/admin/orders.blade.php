@@ -59,7 +59,6 @@
         </div>
         <div>
             <h6 class="mb-0 fw-bold text-dark">Phân hệ Xử lý Đơn hàng</h6>
-            <small class="text-muted">Độc lập cơ sở dữ liệu (SQLite riêng), giao tiếp HTTP lấy đơn giá và trừ kho theo FIFO.</small>
         </div>
     </div>
     <div class="d-flex align-items-center gap-2">
@@ -80,7 +79,6 @@
             <div>
                 <span class="text-uppercase text-muted fw-semibold small" style="font-size: 0.75rem; letter-spacing: 0.5px;">Tổng số đơn hàng</span>
                 <h3 id="statTotalOrders" class="fw-bold mb-0 mt-1 text-dark">--</h3>
-                <small class="text-muted" style="font-size: 0.75rem;">Ghi nhận trong Order DB</small>
             </div>
             <div class="stat-icon" style="background-color: #eff6ff; color: #2563eb;">
                 <i class="bi bi-receipt"></i>
@@ -268,14 +266,6 @@
                         <input type="number" step="0.1" min="0.1" id="createQuantityKg" value="2.5" required class="form-control form-control-sm">
                     </div>
 
-                    <div class="p-3 bg-light border rounded-3 small text-muted">
-                        <div class="fw-bold text-success mb-1"><i class="bi bi-lightning-charge-fill"></i> Quy trình tự động SOA:</div>
-                        <ul class="mb-0 ps-3">
-                            <li>OrderService gọi HTTP ProductService lấy đơn giá.</li>
-                            <li>OrderService gọi HTTP InventoryService trừ kho theo FIFO.</li>
-                            <li>Ghi nhận đơn vào cơ sở dữ liệu <code>order_db.sqlite</code>.</li>
-                        </ul>
-                    </div>
                 </div>
                 <div class="modal-footer border-top">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Hủy</button>
