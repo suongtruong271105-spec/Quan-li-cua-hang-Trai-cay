@@ -6,10 +6,12 @@
     <title>@yield('title', 'Quản trị Cửa hàng Trái cây')</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="{{ asset('css/customer.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
   @yield('styles')
 </head>
-<body class="bg-light">
+<body class="bg-light d-flex flex-column min-vh-100">
     <nav class="navbar navbar-expand-lg navbar-dark bg-success mb-4">
         <div class="container">
             
@@ -27,7 +29,7 @@
                         <small>FRESH FROM NATURE</small>
                     </span>
                 </a>
-            <div class="navbar-nav">
+            <div class="navbar-nav ms-auto align-items-center">
 
                 <a class="nav-link {{ request()->is('admin/products*') ? 'active' : '' }}" href="/admin/products">Sản phẩm</a>
 
@@ -41,7 +43,7 @@
             <span class="nav-identity" data-auth-identity></span>
             <button
                 type="button"
-                class="nav-logout"
+                class="nav-logout ms-2"
                 data-auth-roles="customer inventory_manager admin"
                 data-auth-logout>
                 Đăng xuất
@@ -51,11 +53,11 @@
         </div>
     </nav>
 
-    <div class="container">
+    <div class="container mb-5 flex-grow-1">
         @yield('content')
     </div>
    <!-- FOOTER -->
-    <footer class="fruit-footer">
+    <footer class="fruit-footer mt-auto">
         <div class="container">
 
             <div class="footer-main">
@@ -80,7 +82,6 @@
         </div>
     </footer>
      <script src="{{ asset('js/auth.js') }}" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
      <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
      <script src="{{ asset('js/config.js') }}"></script>
      
