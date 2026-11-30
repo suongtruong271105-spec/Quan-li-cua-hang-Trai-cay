@@ -32,11 +32,20 @@
                 <a class="nav-link {{ request()->is('admin/products*') ? 'active' : '' }}" href="/admin/products">Sản phẩm</a>
 
                 @if(!auth()->check() || in_array(auth()->user()->role, ['admin', 'inventory_manager']))
-                    <a class="nav-link {{ request()->routeIs('manager.inventory') ? 'active' : '' }}" href="{{ route('manager.inventory') }}">Kho hàng</a>
+                <a class="nav-link {{ request()->routeIs('manager.inventory') ? 'active' : '' }}" href="{{ route('manager.inventory') }}">Kho hàng</a>
                 @endif
                 
             <a class="nav-link {{ request()->is('admin/orders*') ? 'active' : '' }}" href="/admin/orders">Đơn hàng</a>
-    <a class="nav-link {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">Người dùng</a>
+            <a class="nav-link {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">Người dùng</a>
+
+            <span class="nav-identity" data-auth-identity></span>
+            <button
+                type="button"
+                class="nav-logout"
+                data-auth-roles="customer inventory_manager admin"
+                data-auth-logout>
+                Đăng xuất
+            </button>
 
             </div>
         </div>
@@ -70,9 +79,11 @@
 
         </div>
     </footer>
+     <script src="{{ asset('js/auth.js') }}" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
      <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
      <script src="{{ asset('js/config.js') }}"></script>
+     
     @yield('scripts')
 </body>
 </html>

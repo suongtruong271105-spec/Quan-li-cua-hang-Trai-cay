@@ -132,7 +132,7 @@
 
     function logout() {
         clearAuth();
-        window.location.assign('/');
+        window.location.assign('/customer/store');
     }
 
     window.Auth = {
