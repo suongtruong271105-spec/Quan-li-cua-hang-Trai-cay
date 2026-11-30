@@ -26,10 +26,10 @@ Route::middleware('auth:api')->group(function () {
         'user' => $request->user('api'),
     ]));
 
-    Route::prefix('admin')->group(function () {
+    Route::middleware('auth:api')->prefix('admin')->group(function () {
         Route::get('/users', [UserController::class, 'index']);
-        Route::patch('/users/{id}/role', [UserController::class, 'updateRole']);
-        Route::delete('/users/{id}', [UserController::class, 'destroy']);
+        Route::patch('/users/{id}/role', [UserController::class, 'updateRole'])->whereNumber('id');
+        Route::delete('/users/{id}', [UserController::class, 'destroy'])->whereNumber('id');
     });
 });
 

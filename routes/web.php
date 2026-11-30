@@ -18,8 +18,6 @@ Route::view('/customer/orders', 'customer.orders')
 // MAIN PAGES
 // =====================================
 
-Route::view('/', 'pages.home')->name('home');
-
 Route::view('/login', 'auth.login')->name('login');
 
 Route::view('/register', 'auth.register')->name('register');
@@ -36,9 +34,10 @@ Route::view('/orders', 'pages.orders')->name('orders');
 // =====================================
 // ADMIN
 // =====================================
+Route::view('/admin/users', 'admin.users')->name('admin.users');
 
-Route::view('/admin/users', 'admin.users')
-    ->name('admin.users');
+// Route::view('/admin/users', 'admin.users')
+//     ->name('admin.users');
 
 Route::get('/admin/orders', function () {
     return view('admin.orders');

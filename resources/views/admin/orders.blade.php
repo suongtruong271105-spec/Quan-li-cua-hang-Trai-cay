@@ -39,6 +39,24 @@
                     <i class="fa-solid fa-cart-plus mr-2"></i> Tạo đơn hàng mới
                 </button>
             </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-3" data-auth-roles="customer inventory_manager admin">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                        <i class="fa-solid fa-user-shield text-sm" aria-hidden="true"></i>
+                    </span>
+                    <span class="nav-identity max-w-36 truncate text-sm font-semibold text-slate-700" data-auth-identity></span>
+                </div>
+                <button
+                    type="button"
+                    class="nav-logout inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-200"
+                    data-auth-roles="customer inventory_manager admin"
+                    data-auth-logout>
+                    <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                    <span>Đăng xuất</span>
+                </button>
+            </div>
+
         </div>
     </header>
 
@@ -289,6 +307,7 @@
     </div>
 
     <!-- JavaScript Logic -->
+     <script src="{{ asset('js/auth.js') }}" defer></script>
     <script>
         const statusMap = {
             'pending_payment': { label: 'Chờ thanh toán', class: 'badge-pending_payment' },

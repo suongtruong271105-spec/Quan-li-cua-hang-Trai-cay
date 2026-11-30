@@ -58,6 +58,14 @@
                             </a>
                         </li>
 
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->routeIs('login') ? 'active' : '' }}"
+                                href="{{ route('login') }}">
+                                <i class="bi bi-box-arrow-in-right"></i>
+                                <span>Đăng nhập</span>
+                            </a>
+                        </li>
+
                         <li class="nav-item" data-roles="customer">
                             <a class="nav-link {{ request()->routeIs('customer.orders') ? 'active' : '' }}"
                                 href="{{ route('customer.orders') }}">
@@ -65,6 +73,8 @@
                                 <span>Lịch sử đơn hàng</span>
                             </a>
                         </li>
+
+                        <li>
 
                         <li class="nav-item" data-roles="inventory_manager,admin">
                             <a class="nav-link" href="#">
