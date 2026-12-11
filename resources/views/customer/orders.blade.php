@@ -1,3 +1,4 @@
+
 @extends('layouts.customer')
 
 @section('title', 'FruitStore - Lịch sử đơn hàng')
@@ -6,9 +7,8 @@
 
 <div class="orders-page">
 
-    <!-- TIÊU ĐỀ -->
+    {{-- TIÊU ĐỀ --}}
     <div class="orders-header">
-
         <div>
             <span class="section-label">MY ACCOUNT</span>
             <h1>Lịch sử đơn hàng</h1>
@@ -19,11 +19,12 @@
             <i class="bi bi-arrow-left"></i>
             Tiếp tục mua sắm
         </a>
-
     </div>
 
+    {{-- THÔNG BÁO --}}
+    <div id="ordersMessage" class="orders-message" hidden></div>
 
-    <!-- THỐNG KÊ -->
+    {{-- THỐNG KÊ --}}
     <div class="orders-stats">
 
         <div class="orders-stat-card">
@@ -32,7 +33,7 @@
             </span>
 
             <div>
-                <strong>0</strong>
+                <strong id="totalOrders">0</strong>
                 <small>Tổng đơn hàng</small>
             </div>
         </div>
@@ -43,7 +44,7 @@
             </span>
 
             <div>
-                <strong>0</strong>
+                <strong id="processingOrders">0</strong>
                 <small>Đang xử lý</small>
             </div>
         </div>
@@ -54,39 +55,34 @@
             </span>
 
             <div>
-                <strong>0</strong>
+                <strong id="completedOrders">0</strong>
                 <small>Đã hoàn thành</small>
             </div>
         </div>
 
     </div>
 
-
-    <!-- DANH SÁCH ĐƠN HÀNG -->
+    {{-- DANH SÁCH ĐƠN HÀNG --}}
     <section class="orders-panel">
 
         <div class="orders-panel-heading">
-
             <div>
                 <h2>Đơn hàng của tôi</h2>
                 <p>Thông tin các đơn hàng bạn đã đặt.</p>
             </div>
 
-            <span class="orders-total">
+            <span class="orders-total" id="ordersTotal">
                 0 đơn hàng
             </span>
-
         </div>
 
-
-        <!-- BẢNG ĐƠN HÀNG -->
         <div class="table-responsive">
 
             <table class="table orders-table">
 
                 <thead>
                     <tr>
-                        <th>Mã đơn hàng</th>
+                        <th>Đơn hàng</th>
                         <th>Ngày đặt</th>
                         <th>Sản phẩm</th>
                         <th>Tổng tiền</th>
@@ -94,31 +90,18 @@
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody id="ordersTableBody">
 
                     <tr>
                         <td colspan="5" class="orders-empty">
-
                             <div class="orders-empty-content">
-
                                 <div class="orders-empty-icon">
-                                    <i class="bi bi-bag-x"></i>
+                                    <i class="bi bi-arrow-repeat"></i>
                                 </div>
 
-                                <h3>Bạn chưa có đơn hàng nào</h3>
-
-                                <p>
-                                    Những đơn hàng bạn đặt sẽ được hiển thị tại đây.
-                                    Hãy khám phá cửa hàng và chọn những loại trái cây yêu thích nhé!
-                                </p>
-
-                                <a href="{{ route('customer.store') }}">
-                                    <i class="bi bi-basket2"></i>
-                                    Khám phá cửa hàng
-                                </a>
-
+                                <h3>Đang tải đơn hàng...</h3>
+                                <p>Vui lòng chờ trong giây lát.</p>
                             </div>
-
                         </td>
                     </tr>
 
@@ -133,3 +116,8 @@
 </div>
 
 @endsection
+
+@push('scripts')
+<script src="{{ asset('js/config.js') }}"></script>
+<script src="{{ asset('js/customer-orders.js') }}"></script>
+@endpush

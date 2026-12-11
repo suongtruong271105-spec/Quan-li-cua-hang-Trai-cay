@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 
 // =====================================
-// CUSTOMER - THẢO
+// CUSTOMER
 // =====================================
 
 Route::view('/customer/store', 'customer.store')
@@ -13,7 +13,7 @@ Route::view('/customer/store', 'customer.store')
 Route::view('/customer/orders', 'customer.orders')
     ->name('customer.orders');
 
-
+Route::view('/customer/cart', 'customer.cart')->name('customer.cart');
 // =====================================
 // MAIN PAGES
 // =====================================

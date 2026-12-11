@@ -177,6 +177,46 @@
 
             </section>
 
+            {{-- TÌM KIẾM SẢN PHẨM --}}
+            <section class="store-search">
+
+                <div class="store-search__heading">
+                    <span class="section-label">
+                        FIND YOUR FAVORITE
+                    </span>
+
+                    <h2>Tìm kiếm trái cây</h2>
+
+                    <p>
+                        Nhập tên loại trái cây bạn muốn tìm
+                    </p>
+                </div>
+
+                <div class="store-search__control">
+
+                    <i class="bi bi-search"></i>
+
+                    <input
+                        type="text"
+                        id="productSearchInput"
+                        placeholder="Ví dụ: Táo, Cam, Xoài..."
+                        autocomplete="off"
+                        aria-label="Tìm kiếm trái cây theo tên">
+
+                    <button
+                        type="button"
+                        id="clearProductSearch"
+                        hidden
+                        aria-label="Xóa nội dung tìm kiếm">
+
+                        <i class="bi bi-x-circle"></i>
+
+                    </button>
+
+                </div>
+
+            </section>
+
         </div>
 
 
@@ -267,5 +307,6 @@
 @endsection
 
 @push('scripts')
+<script src="{{ asset('js/config.js') }}"></script>
 <script src="{{ asset('js/customer-store.js') }}"></script>
 @endpush
