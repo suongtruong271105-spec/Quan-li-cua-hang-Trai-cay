@@ -58,13 +58,13 @@
                             </a>
                         </li>
 
-                        <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('login') ? 'active' : '' }}"
-                                href="{{ route('login') }}">
-                                <i class="bi bi-box-arrow-in-right"></i>
-                                <span>Đăng nhập</span>
-                            </a>
-                        </li>
+                        <li class="nav-item" id="loginNavItem">
+    <a class="nav-link {{ request()->routeIs('login') ? 'active' : '' }}"
+        href="{{ route('login') }}">
+        <i class="bi bi-box-arrow-in-right"></i>
+        <span>Đăng nhập</span>
+    </a>
+</li>
 
                         <li class="nav-item" data-roles="customer">
                             <a class="nav-link {{ request()->routeIs('customer.orders') ? 'active' : '' }}"
@@ -104,8 +104,13 @@
                             </a>
                         </li>
 
+                                            <li class="nav-item" id="logoutNavItem" style="display: none;">
+                            <button type="button" class="nav-link logout-link" id="logoutButton">
+                                <i class="bi bi-box-arrow-right"></i>
+                                <span>Đăng xuất</span>
+                            </button>
+                        </li>
                     </ul>
-
                     <div class="navbar-note d-none d-lg-flex">
                         <i class="bi bi-leaf-fill"></i>
                         <span>Fresh &amp; Natural</span>
@@ -154,6 +159,71 @@
     <script src="{{ asset('js/navbar.js') }}"></script>
 
     @stack('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const loginNavItem = document.getElementById('loginNavItem');
+    const logoutNavItem = document.getElementById('logoutNavItem');
+    const logoutButton = document.getElementById('logoutButton');
 
+    function updateAuthButtons() {
+        const token = localStorage.getItem('auth_token');
+        const userData = localStorage.getItem('auth_user');
+
+        let isLoggedIn = false;
+
+        try {
+            const user = JSON.parse(userData || 'null');
+
+            isLoggedIn = Boolean(
+                token &&
+                user &&
+                (user.id || user.user_id)
+            );
+        } catch (error) {
+            isLoggedIn = false;
+        }
+
+        if (loginNavItem) {
+            loginNavItem.style.display = isLoggedIn ? 'none' : '';
+        }
+
+        if (logoutNavItem) {
+            logoutNavItem.style.display = isLoggedIn ? '' : 'none';
+        }
+    }
+
+    updateAuthButtons();
+
+    window.addEventListener('storage', updateAuthButtons);
+
+    // Xử lý đăng xuất
+    if (logoutButton) {
+        logoutButton.addEventListener('click', function () {
+            if (!confirm('Bạn có chắc chắn muốn đăng xuất?')) {
+                return;
+            }
+
+            const authKeys = [
+                'auth_token',
+                'auth_user',
+                'auth_role',
+                'role',
+                'access_token',
+                'token',
+                'jwt_token',
+                'current_user',
+                'user'
+            ];
+
+            authKeys.forEach(function (key) {
+                localStorage.removeItem(key);
+                sessionStorage.removeItem(key);
+            });
+
+            window.location.href = @json(route('login'));
+        });
+    }
+});
+</script>
 </body>
 </html>
