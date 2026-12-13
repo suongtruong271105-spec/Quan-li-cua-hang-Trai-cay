@@ -34,7 +34,7 @@
             message.textContent = '';
 
             try {
-              const payload = await window.Auth.apiFetch(`${window.API_CONFIG.USER_URL}/login`, {
+                const payload = await window.Auth.apiFetch(`${window.API_CONFIG.USER_URL}/login`, {
                     method: 'POST',
                     body: {
                         email: form.elements.email.value,
@@ -43,12 +43,12 @@
                 });
                 window.Auth.saveAuth(payload);
 
-             const role = payload.user?.role || payload.data?.user?.role;
+                const role = payload.user?.role || payload.data?.user?.role;
 
                 if (role === 'admin') {
                     window.location.assign('/admin/products');
                 } else {
-                    window.location.assign('/customer/store'); // Đổi lại cho khớp với đường dẫn trang khách hàng trong routes/web.php
+                    window.location.assign('/customer/store');
                 }
             } catch (error) {
                 message.textContent = error.message;

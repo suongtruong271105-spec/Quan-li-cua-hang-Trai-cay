@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
+use UserService\Mail\EmailVerificationOtpMail;
+use UserService\Models\EmailVerificationOtp;
 use UserService\Models\User;
 
 class UserServiceTest extends TestCase
@@ -25,10 +28,20 @@ class UserServiceTest extends TestCase
             $table->string('remember_token')->nullable();
             $table->timestamps();
         });
+        Schema::connection('user_sqlite')->create('email_verification_otps', function (Blueprint $table): void {
+            $table->id();
+            $table->string('email')->index();
+            $table->string('otp_hash');
+            $table->unsignedTinyInteger('attempts')->default(0);
+            $table->timestamp('expires_at');
+            $table->timestamps();
+        });
     }
 
-    public function test_registration_defaults_to_customer_and_password_can_be_used_to_log_in(): void
+    public function test_registration_requires_email_verification_before_login(): void
     {
+        Mail::fake();
+
         $this->postJson('/api/register', [
             'name' => 'Test Customer',
             'email' => 'customer@example.com',
@@ -36,15 +49,86 @@ class UserServiceTest extends TestCase
             'password_confirmation' => 'correct-password',
         ])
             ->assertCreated()
+            ->assertJsonPath('verification_required', true)
+            ->assertJsonPath('email', 'customer@example.com');
+
+        Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail): bool {
+            return $mail->hasTo('customer@example.com')
+                && strlen($mail->otp) === 6;
+        });
+
+        $this->postJson('/api/login', [
+            'email' => 'customer@example.com',
+            'password' => 'correct-password',
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('verification_required', true);
+    }
+
+    public function test_valid_email_otp_returns_authentication_token(): void
+    {
+        Mail::fake();
+
+        $this->postJson('/api/register', [
+            'name' => 'Verified Customer',
+            'email' => 'verified@example.com',
+            'password' => 'correct-password',
+            'password_confirmation' => 'correct-password',
+        ])->assertCreated();
+
+        $otp = null;
+        Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail) use (&$otp): bool {
+            $otp = $mail->otp;
+
+            return $mail->hasTo('verified@example.com');
+        });
+
+        $this->postJson('/api/verify-email', [
+            'email' => 'verified@example.com',
+            'otp' => $otp,
+        ])
+            ->assertOk()
             ->assertJsonStructure(['token', 'token_type', 'role', 'user'])
             ->assertJsonPath('token_type', 'bearer')
             ->assertJsonPath('role', 'customer');
 
         $this->postJson('/api/login', [
-            'email' => 'customer@example.com',
+            'email' => 'verified@example.com',
             'password' => 'correct-password',
         ])->assertOk()
             ->assertJsonPath('role', 'customer');
+    }
+
+    public function test_incorrect_email_otp_is_rejected_and_attempt_is_recorded(): void
+    {
+        Mail::fake();
+
+        $this->postJson('/api/register', [
+            'name' => 'Unverified Customer',
+            'email' => 'unverified@example.com',
+            'password' => 'correct-password',
+            'password_confirmation' => 'correct-password',
+        ])->assertCreated();
+
+        $otp = null;
+        Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail) use (&$otp): bool {
+            $otp = $mail->otp;
+
+            return $mail->hasTo('unverified@example.com');
+        });
+        $incorrectOtp = $otp === '000001' ? '000000' : '000001';
+
+        $this->postJson('/api/verify-email', [
+            'email' => 'unverified@example.com',
+            'otp' => $incorrectOtp,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('attempts_remaining', 4);
+
+        $this->assertSame(
+            1,
+            EmailVerificationOtp::where('email', 'unverified@example.com')->value('attempts'),
+        );
     }
 
     public function test_missing_or_invalid_api_token_returns_json_401(): void

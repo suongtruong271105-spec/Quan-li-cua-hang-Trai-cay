@@ -25,12 +25,38 @@
             <button class="primary" type="submit">Đăng ký</button>
             <p class="notice notice-error" id="register-message" role="status" aria-live="polite"></p>
         </form>
+        <button class="button button-secondary" id="show-verification-form" type="button">
+            Đã đăng ký? Gửi lại mã xác nhận
+        </button>
+        <form id="verify-email-form" class="form-grid" hidden>
+            <p class="notice notice-info" id="verify-email-message" role="status" aria-live="polite">
+                Nhập mã OTP 6 số đã được gửi tới Gmail của bạn.
+            </p>
+            <label>Email đã đăng ký
+                <input type="email" name="email" autocomplete="email" placeholder="ban@gmail.com" required>
+            </label>
+            <label>Mã xác nhận Gmail
+                <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>
+            </label>
+            <button class="primary" type="submit">Xác nhận Gmail</button>
+            <button class="button-secondary" id="resend-otp-button" type="button">Gửi lại mã</button>
+            <p class="notice notice-error" id="verify-error-message" role="status" aria-live="polite"></p>
+        </form>
         <p class="form-footer">Đã có tài khoản? <a href="/login">Đăng nhập</a></p>
     </section>
 @endsection
 
 @push('scripts')
     <script>
+        const verifyForm = document.getElementById('verify-email-form');
+        const verifyMessage = document.getElementById('verify-email-message');
+
+        document.getElementById('show-verification-form').addEventListener('click', () => {
+            verifyForm.hidden = false;
+            verifyForm.elements.email.value = document.querySelector('#register-form [name="email"]').value;
+            verifyForm.elements.email.focus();
+        });
+
         document.getElementById('register-form').addEventListener('submit', async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -49,10 +75,69 @@
                         password_confirmation: form.elements.password_confirmation.value,
                     },
                 });
+                document.getElementById('register-form').hidden = true;
+                verifyForm.elements.email.value = payload.email;
+                verifyForm.hidden = false;
+                verifyForm.elements.otp.focus();
+            } catch (error) {
+                const emailErrors = error.payload?.errors?.email || [];
+                const emailIsAlreadyRegistered = emailErrors.some((emailError) =>
+                    /already been taken|đã được đăng ký/i.test(emailError)
+                );
+
+                if (emailIsAlreadyRegistered) {
+                    message.textContent = 'Email này đã đăng ký. Nếu tài khoản chưa xác minh Gmail, hãy gửi lại mã OTP bên dưới.';
+                    verifyForm.elements.email.value = form.elements.email.value;
+                    verifyForm.hidden = false;
+                } else {
+                    message.textContent = error.message;
+                }
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        verifyForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const button = verifyForm.querySelector('button[type="submit"]');
+            const message = document.getElementById('verify-error-message');
+            button.disabled = true;
+            message.textContent = '';
+
+            try {
+                const payload = await window.Auth.apiFetch(`${window.API_CONFIG.USER_URL}/verify-email`, {
+                    method: 'POST',
+                    body: {
+                        email: verifyForm.elements.email.value,
+                        otp: verifyForm.elements.otp.value,
+                    },
+                });
                 window.Auth.saveAuth(payload);
                 window.location.assign('/customer/store');
             } catch (error) {
                 message.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        document.getElementById('resend-otp-button').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const message = document.getElementById('verify-error-message');
+            button.disabled = true;
+            message.textContent = '';
+            verifyMessage.classList.remove('notice-error');
+
+            try {
+                await window.Auth.apiFetch(`${window.API_CONFIG.USER_URL}/resend-verification-otp`, {
+                    method: 'POST',
+                    body: { email: verifyForm.elements.email.value },
+                });
+                message.textContent = '';
+                verifyMessage.textContent = 'Đã gửi lại mã xác nhận. Mã mới có hiệu lực trong 10 phút.';
+            } catch (error) {
+                verifyMessage.textContent = error.message;
+                verifyMessage.classList.add('notice-error');
             } finally {
                 button.disabled = false;
             }

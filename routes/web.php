@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
+Route::view('/', 'auth.register')->name('home');
 
 // =====================================
 // CUSTOMER
@@ -30,7 +31,6 @@ Route::view('/inventory', 'pages.inventory')->name('inventory');
 
 Route::view('/orders', 'pages.orders')->name('orders');
 
-
 // =====================================
 // ADMIN
 // =====================================
@@ -42,7 +42,6 @@ Route::view('/admin/users', 'admin.users')->name('admin.users');
 Route::get('/admin/orders', function () {
     return view('admin.orders');
 })->name('admin.orders');
-
 
 // =====================================
 // ADMIN - PRODUCT MANAGEMENT
@@ -59,7 +58,6 @@ Route::get('/admin/products/create', function () {
 Route::get('/admin/products/{id}/edit', function ($id) {
     return view('admin.products.edit', ['id' => $id]);
 })->name('admin.products.edit');
-
 
 Route::view('manager/inventory', 'manager.inventory')
     ->name('manager.inventory');

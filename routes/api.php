@@ -3,8 +3,8 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use InventoryService\Controllers\InventoryController;
-use ProductService\Controllers\ProductController;
 use OrderService\Controllers\OrderController;
+use ProductService\Controllers\ProductController;
 use UserService\Controllers\AuthController;
 use UserService\Controllers\UserController;
 
@@ -19,10 +19,11 @@ use UserService\Controllers\UserController;
 // ==========================================
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
-
+Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware('throttle:10,1');
+Route::post('/resend-verification-otp', [AuthController::class, 'resendVerificationOtp'])->middleware('throttle:3,1');
 
 Route::middleware('auth:api')->group(function () {
-    Route::get('/me', fn(Request $request) => response()->json([
+    Route::get('/me', fn (Request $request) => response()->json([
         'user' => $request->user('api'),
     ]));
 
