@@ -49,7 +49,7 @@ Route::prefix('orders')->group(function () {
 // 3. PRODUCT SERVICE (Quản lý Trái cây)
 // ==========================================
 Route::apiResource('products', ProductController::class);
-
+Route::post('/products/import', [ProductController::class, 'import']);
 // Alias cho ProductService (hỗ trợ cả /api/fruits/{id} cho OrderService gọi HTTP)
 Route::prefix('fruits')->group(function () {
     Route::get('/', [ProductController::class, 'index']);
@@ -57,6 +57,7 @@ Route::prefix('fruits')->group(function () {
     Route::post('/', [ProductController::class, 'store']);
     Route::put('/{id}', [ProductController::class, 'update']);
     Route::delete('/{id}', [ProductController::class, 'destroy']);
+    
 });
 
 // ==========================================
