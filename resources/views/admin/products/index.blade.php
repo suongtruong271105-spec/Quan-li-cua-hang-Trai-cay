@@ -6,7 +6,13 @@
 <div class="card shadow-sm">
     <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
         <h5 class="mb-0 fw-bold text-success">Danh sách Trái cây</h5>
-        <a href="/admin/products/create" class="btn btn-success">+ Thêm trái cây</a>
+        <div class="d-flex gap-2">
+          
+            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#importProductModal">
+                Nhập bằng file
+            </button>
+            <a href="/admin/products/create" class="btn btn-success">+ Thêm trái cây</a>
+        </div>
     </div>
 
     <div class="card-body">
@@ -38,16 +44,85 @@
         </div>
     </div>
 </div>
+
+<!-- Modal nhập sản phẩm từ CSV -->
+<div class="modal fade" id="importProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form id="importProductForm" class="modal-content" enctype="multipart/form-data">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold text-success">Nhập trái cây từ file CSV</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <label for="csvFileInput" class="form-label">Chọn file CSV (.csv, .txt)</label>
+                <input type="file" name="file" id="csvFileInput" accept=".csv,.txt" class="form-control" required>
+                <small class="text-muted d-block mt-2">
+                    Cột gợi ý: <code>name,price_per_kg,origin,description,image_url,stock</code> (UTF-8, tối đa 2MB).
+                </small>
+                <div id="importResult" class="mt-3 small"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                <button type="submit" id="btnImportSubmit" class="btn btn-success">Bắt đầu nhập</button>
+            </div>
+        </form>
+    </div>
+</div>
 @endsection
 
 @section('scripts')
 <script>
-   const API_URL = `${window.API_CONFIG.PRODUCT_URL}/products`;
+    const API_URL = `${window.API_CONFIG.PRODUCT_URL}/products`;
 
     document.addEventListener('DOMContentLoaded', () => {
         loadProducts();
         document.getElementById('searchInput').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') searchProducts();
+        });
+
+        const importForm = document.getElementById('importProductForm');
+        importForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = document.getElementById('csvFileInput');
+            const submitBtn = document.getElementById('btnImportSubmit');
+            const resultBox = document.getElementById('importResult');
+
+            if (!fileInput.files.length) return;
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            submitBtn.disabled = true;
+            resultBox.innerHTML = '<span class="text-muted">Đang tải file và xử lý...</span>';
+
+            try {
+                const res = await fetch(`${API_URL}/import`, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' },
+                    body: formData
+                });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    resultBox.innerHTML = `<div class="text-danger">${data.message || 'Import thất bại.'}</div>`;
+                    return;
+                }
+
+                const errorsHtml = (data.errors || []).map(err => `<li>${err}</li>`).join('');
+             resultBox.innerHTML = `
+    <div class="text-success fw-semibold">
+        Đã tạo: ${data.created ?? 0} | Cập nhật: ${data.updated ?? 0} | Bỏ qua: ${data.skipped ?? 0}
+    </div>
+    ${errorsHtml ? `<ul class="text-danger mt-1 mb-0">${errorsHtml}</ul>` : ''}
+`;
+
+                await loadProducts();
+                fileInput.value = '';
+            } catch (err) {
+                resultBox.innerHTML = '<div class="text-danger">Không kết nối được tới Product Service (8002).</div>';
+            } finally {
+                submitBtn.disabled = false;
+            }
         });
     });
 
