@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::connection('user_sqlite')->hasTable('email_verification_otps')) {
+            return;
+        }
+
         Schema::connection('user_sqlite')->create('email_verification_otps', function (Blueprint $table) {
             $table->id();
             $table->string('email')->index();

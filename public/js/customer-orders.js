@@ -34,6 +34,11 @@ document.addEventListener('DOMContentLoaded', function () {
         'http://127.0.0.1:8002/api'
     ).replace(/\/+$/, '');
 
+    const PAYMENT_BASE_URL = (
+        window.API_CONFIG?.PAYMENT_URL ||
+        'http://127.0.0.1:8005/api'
+    ).replace(/\/+$/, '');
+
     const ORDERS_URL = ORDER_BASE_URL + '/orders';
     const PRODUCTS_URL = PRODUCT_BASE_URL + '/products';
 
@@ -88,6 +93,10 @@ document.addEventListener('DOMContentLoaded', function () {
             cancelled: {
                 label: 'Đã hủy',
                 className: 'status-cancelled'
+            },
+            expired: {
+                label: 'Hết hạn thanh toán',
+                className: 'status-expired'
             }
         };
 
@@ -336,17 +345,16 @@ document.addEventListener('DOMContentLoaded', function () {
     // 6. RENDER ORDER ROW
     // ==========================================
 
-    function renderOrder(order, index) {
+    function renderOrder(order) {
         const row = document.createElement('tr');
 
-// Số thứ tự đơn hàng
-const idCell = document.createElement('td');
+        const idCell = document.createElement('td');
 
-const orderId = document.createElement('strong');
-orderId.className = 'order-code';
-orderId.textContent = `Đơn hàng ${index + 1}`;
+        const orderId = document.createElement('strong');
+        orderId.className = 'order-code';
+        orderId.textContent = `Đơn hàng #${order.id}`;
 
-idCell.appendChild(orderId);
+        idCell.appendChild(orderId);
 
         // Ngày đặt
         const dateCell = document.createElement('td');
@@ -378,6 +386,26 @@ idCell.appendChild(orderId);
 
         statusCell.appendChild(badge);
 
+        if (order.status === 'pending_payment') {
+            const payButton = document.createElement('button');
+            payButton.type = 'button';
+            payButton.className = 'btn btn-success btn-sm';
+            payButton.textContent = 'Thanh toán';
+            payButton.addEventListener('click', function () {
+                startPayment(order.id, payButton);
+            });
+            statusCell.appendChild(payButton);
+        } else if (['cancelled', 'expired'].includes(order.status)) {
+            const reorderButton = document.createElement('button');
+            reorderButton.type = 'button';
+            reorderButton.className = 'btn btn-outline-success btn-sm';
+            reorderButton.textContent = 'Đặt lại';
+            reorderButton.addEventListener('click', function () {
+                reorderOrder(order, reorderButton);
+            });
+            statusCell.appendChild(reorderButton);
+        }
+
         row.append(
             idCell,
             dateCell,
@@ -387,6 +415,109 @@ idCell.appendChild(orderId);
         );
 
         return row;
+    }
+
+    async function startPayment(orderId, button) {
+        const auth = getAuthInfo();
+        button.disabled = true;
+        button.textContent = 'Đang tạo liên kết...';
+        let shouldRefreshOrders = false;
+
+        try {
+            const response = await fetch(`${PAYMENT_BASE_URL}/payments`, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${auth.token}`
+                },
+                body: JSON.stringify({ order_id: orderId })
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                shouldRefreshOrders = response.status === 409;
+                throw new Error(
+                    result.message ||
+                    `Không thể bắt đầu thanh toán (HTTP ${response.status}).`
+                );
+            }
+
+            const checkoutUrl = result.data?.checkout_url;
+            if (!checkoutUrl) {
+                throw new Error('Payment Service không trả về liên kết thanh toán.');
+            }
+
+            window.location.assign(checkoutUrl);
+        } catch (error) {
+            if (shouldRefreshOrders) {
+                await loadOrders();
+            }
+
+            showMessage(error.message || 'Không thể bắt đầu thanh toán.', 'error');
+            button.disabled = false;
+            button.textContent = 'Thanh toán';
+        }
+    }
+
+    async function reorderOrder(order, button) {
+        const auth = getAuthInfo();
+        const items = getOrderItems(order).map(function (item) {
+            return {
+                fruit_id: Number(item.fruit_id ?? item.product_id),
+                quantity_kg: Number(item.quantity_kg)
+            };
+        });
+
+        button.disabled = true;
+        button.textContent = 'Đang đặt lại...';
+
+        try {
+            if (!auth.token) {
+                throw new Error('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
+            }
+
+            if (
+                items.length === 0 ||
+                items.some(function (item) {
+                    return !Number.isInteger(item.fruit_id) ||
+                        item.fruit_id < 1 ||
+                        !Number.isFinite(item.quantity_kg) ||
+                        item.quantity_kg <= 0;
+                })
+            ) {
+                throw new Error('Không thể đặt lại vì đơn hàng thiếu thông tin sản phẩm.');
+            }
+
+            const response = await fetch(ORDERS_URL, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${auth.token}`
+                },
+                body: JSON.stringify({ items })
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message ||
+                    `Không thể đặt lại đơn hàng (HTTP ${response.status}).`
+                );
+            }
+
+            await loadOrders();
+            showMessage(
+                'Đã tạo đơn mới. Vui lòng thanh toán trong thời gian giữ hàng.',
+                'success'
+            );
+        } catch (error) {
+            showMessage(error.message || 'Không thể đặt lại đơn hàng.', 'error');
+        } finally {
+            button.disabled = false;
+            button.textContent = 'Đặt lại';
+        }
     }
 
     // ==========================================
@@ -425,9 +556,9 @@ idCell.appendChild(orderId);
             return;
         }
 
-        orders.forEach(function (order, index) {
+        orders.forEach(function (order) {
     tableBody.appendChild(
-        renderOrder(order, index)
+        renderOrder(order)
     );
 });
     }
@@ -519,6 +650,20 @@ idCell.appendChild(orderId);
 
             hideMessage();
             renderOrders(orders);
+
+            const paymentResult = new URLSearchParams(window.location.search)
+                .get('payment_result');
+            const paymentMessages = {
+                paid: ['Thanh toán thành công. Đơn hàng đã được chuyển sang xử lý.', 'success'],
+                failed: ['Thanh toán chưa thành công. Bạn có thể thử lại khi đơn còn hiệu lực.', 'error'],
+                invalid: ['Không thể xác minh phản hồi thanh toán.', 'error'],
+                mismatch: ['Thông tin thanh toán không khớp với đơn hàng.', 'error'],
+                not_found: ['Không tìm thấy giao dịch thanh toán.', 'error']
+            };
+
+            if (paymentMessages[paymentResult]) {
+                showMessage(...paymentMessages[paymentResult]);
+            }
 
             console.log('User ID:', auth.userId);
             console.log('Số đơn hàng:', orders.length);

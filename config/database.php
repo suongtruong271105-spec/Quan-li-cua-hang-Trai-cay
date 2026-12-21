@@ -44,7 +44,6 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
-
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),
@@ -114,33 +113,40 @@ return [
             // 'encrypt' => env('DB_ENCRYPT', 'yes'),
             // 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),
         ],
-'user_sqlite' => [
-    'driver' => 'sqlite',
-    'database' => database_path('user_db.sqlite'),
-    'prefix' => '',
-    'foreign_key_constraints' => true,
-],
+        'user_sqlite' => [
+            'driver' => 'sqlite',
+            'database' => database_path('user_db.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
 
-'product_sqlite' => [
-    'driver' => 'sqlite',
-    'database' => database_path('product_db.sqlite'),
-    'prefix' => '',
-    'foreign_key_constraints' => true,
-],
+        'product_sqlite' => [
+            'driver' => 'sqlite',
+            'database' => database_path('product_db.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
 
-'inventory_sqlite' => [
-    'driver' => 'sqlite',
-    'database' => database_path('inventory_db.sqlite'),
-    'prefix' => '',
-    'foreign_key_constraints' => true,
-],
+        'inventory_sqlite' => [
+            'driver' => 'sqlite',
+            'database' => database_path('inventory_db.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
 
-'order_sqlite' => [
-    'driver' => 'sqlite',
-    'database' => database_path('order_db.sqlite'),
-    'prefix' => '',
-    'foreign_key_constraints' => true,
-],
+        'order_sqlite' => [
+            'driver' => 'sqlite',
+            'database' => database_path('order_db.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
+
+        'payment_sqlite' => [
+            'driver' => 'sqlite',
+            'database' => database_path('payment_db.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ],
 
     ],
 

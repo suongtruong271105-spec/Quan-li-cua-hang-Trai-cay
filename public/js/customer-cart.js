@@ -32,6 +32,11 @@ document.addEventListener('DOMContentLoaded', function () {
             'http://127.0.0.1:8004/api').replace(/\/+$/, '') +
         '/orders';
 
+    const PAYMENT_URL =
+        (window.API_CONFIG?.PAYMENT_URL ||
+            'http://127.0.0.1:8005/api').replace(/\/+$/, '') +
+        '/payments';
+
     const DEFAULT_IMAGE =
         'https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&w=300&q=80';
 
@@ -406,59 +411,6 @@ document.addEventListener('DOMContentLoaded', function () {
         );
     }
 
-    function getUserId() {
-        let user = null;
-
-        try {
-            user = JSON.parse(
-                localStorage.getItem('auth_user') || 'null'
-            );
-        } catch (error) {
-            user = null;
-        }
-
-        if (user?.user) user = user.user;
-        if (user?.data?.user) user = user.data.user;
-
-        if (
-            user?.id !== undefined &&
-            user?.id !== null
-        ) {
-            return Number(user.id);
-        }
-
-        const token = localStorage.getItem('auth_token');
-
-        if (token) {
-            try {
-                const part = token.split('.')[1]
-                    .replace(/-/g, '+')
-                    .replace(/_/g, '/');
-
-                const padded = part.padEnd(
-                    Math.ceil(part.length / 4) * 4,
-                    '='
-                );
-
-                const claims = JSON.parse(atob(padded));
-
-                const id =
-                    claims.user_id ||
-                    claims.userId ||
-                    claims.id ||
-                    claims.sub;
-
-                if (id !== undefined && id !== null) {
-                    return Number(id);
-                }
-            } catch (error) {
-                console.warn('Không đọc được thông tin JWT.');
-            }
-        }
-
-        return null;
-    }
-
     // Xác nhận đơn hàng
     checkoutForm.addEventListener('submit', async function (event) {
         event.preventDefault();
@@ -473,16 +425,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!token) {
             checkoutMessage.textContent =
                 'Vui lòng đăng nhập trước khi đặt hàng.';
-
-            checkoutMessage.className = 'checkout-message is-error';
-            return;
-        }
-
-        const userId = getUserId();
-
-        if (!userId || !Number.isFinite(userId)) {
-            checkoutMessage.textContent =
-                'Không lấy được ID tài khoản. Bạn hãy đăng xuất và đăng nhập lại.';
 
             checkoutMessage.className = 'checkout-message is-error';
             return;
@@ -524,17 +466,8 @@ document.addEventListener('DOMContentLoaded', function () {
             };
         });
 
-        const totals = calculateTotals();
-
-        /*
-         * OrderController hiện tại chỉ validate và lưu:
-         * user_id, items[fruit_id, quantity_kg].
-         *
-         * Địa chỉ và mã giảm giá được giữ ở trình duyệt,
-         * chưa được lưu vào database OrderService.
-         */
+        // Shipping details and the demo coupon are not yet part of the order API.
         const payload = {
-            user_id: userId,
             items: items
         };
 
@@ -543,6 +476,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         checkoutMessage.textContent = '';
         checkoutMessage.className = 'checkout-message';
+
+        let createdOrderId = null;
 
         try {
             const response = await fetch(ORDER_URL, {
@@ -588,53 +523,68 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const order = result.data || {};
             const orderId = order.id || order.order_id || '';
+            createdOrderId = orderId;
 
             const serverTotal = Number(order.total_amount);
+
+            if (!orderId) {
+                throw new Error('Order Service không trả về mã đơn hàng.');
+            }
 
             cart = [];
             localStorage.removeItem(CART_KEY);
             localStorage.removeItem(COUPON_KEY);
-
             appliedCoupon = '';
-
             couponInput.value = '';
             couponMessage.textContent = '';
-
             renderCart();
 
-            showNotice(
-                orderId
-                    ? `Tạo đơn hàng #${orderId} thành công. Đơn đang chờ thanh toán.`
-                    : 'Tạo đơn hàng thành công. Đơn đang chờ thanh toán.',
-                'success'
-            );
+            const paymentResponse = await fetch(PAYMENT_URL, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({ order_id: Number(orderId) })
+            });
 
-            let message =
-                'Đơn hàng đã được tạo. ';
+            const paymentRaw = await paymentResponse.text();
+            let paymentResult = {};
 
-            if (Number.isFinite(serverTotal)) {
-                message +=
-                    'Tổng tiền OrderService ghi nhận: ' +
-                    formatMoney(serverTotal) + '. ';
+            try {
+                paymentResult = paymentRaw ? JSON.parse(paymentRaw) : {};
+            } catch (error) {
+                paymentResult = { message: paymentRaw };
             }
 
-            if (totals.discount > 0) {
-                message +=
-                    'Lưu ý: mã giảm giá mới tính thử trên giao diện, OrderService chưa trừ voucher. ';
+            if (!paymentResponse.ok) {
+                throw new Error(
+                    paymentResult.message ||
+                    `Không thể bắt đầu thanh toán (HTTP ${paymentResponse.status}).`
+                );
             }
 
-            message +=
-                'Địa chỉ giao hàng hiện được lưu tạm trên trình duyệt, chưa được lưu trong đơn hàng trên máy chủ.';
+            const checkoutUrl = paymentResult.data?.checkout_url;
+            if (!checkoutUrl) {
+                throw new Error('Payment Service không trả về liên kết thanh toán.');
+            }
 
-            checkoutMessage.textContent = message;
+            showNotice(`Đơn hàng #${orderId} đã tạo. Đang chuyển tới VNPAY...`, 'success');
+
+            checkoutMessage.textContent = Number.isFinite(serverTotal)
+                ? `Tổng tiền do Order Service xác nhận: ${formatMoney(serverTotal)}.`
+                : 'Đang chuyển tới cổng thanh toán.';
             checkoutMessage.className =
                 'checkout-message is-success';
 
+            window.location.assign(checkoutUrl);
         } catch (error) {
             console.error('Lỗi tạo đơn:', error);
 
-            checkoutMessage.textContent =
-                error.message || 'Có lỗi xảy ra khi tạo đơn hàng.';
+            checkoutMessage.textContent = createdOrderId
+                ? `Đơn #${createdOrderId} đã được tạo và đang chờ thanh toán, nhưng không thể mở cổng thanh toán: ${error.message}`
+                : error.message || 'Có lỗi xảy ra khi tạo đơn hàng.';
 
             checkoutMessage.className =
                 'checkout-message is-error';

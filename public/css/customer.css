@@ -2262,6 +2262,11 @@ textarea {
     color: #bd514a;
 }
 
+.status-expired {
+    background: #fff0e8;
+    color: #a64b18;
+}
+
 .status-unknown {
     background: #f0f1ef;
     color: #69716a;

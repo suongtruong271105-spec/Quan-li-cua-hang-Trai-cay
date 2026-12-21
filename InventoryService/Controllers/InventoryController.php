@@ -3,6 +3,8 @@
 namespace InventoryService\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\InventoryService\Services\InventoryReservationManager;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -10,13 +12,17 @@ use InventoryService\Models\InventoryBatch;
 
 class InventoryController extends Controller
 {
+    public function __construct(
+        private readonly InventoryReservationManager $reservations,
+    ) {}
+
     /**
      * POST /api/inventory - Nhập lô hàng mới
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'fruit_id'    => 'required|integer|min:1',
+            'fruit_id' => 'required|integer|min:1',
             'quantity_kg' => 'required|numeric|min:0.1',
             'import_date' => 'required|date',
             'expiry_date' => 'required|date|after_or_equal:import_date',
@@ -26,7 +32,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Nhập lô hàng thành công',
-            'data'    => $batch,
+            'data' => $batch,
         ], 201);
     }
 
@@ -54,16 +60,17 @@ class InventoryController extends Controller
 
             $batch->days_remaining = $daysRemaining;
             $batch->is_expiring_soon = $daysRemaining <= 3; // Cảnh báo nếu còn <= 3 ngày
+
             return $batch;
         });
 
         $totalStockKg = round((float) $batches->sum('quantity_kg'), 2);
 
         return response()->json([
-            'fruit_id'       => ($fruitId !== null && $fruitId !== '') ? (int) $fruitId : 'all',
+            'fruit_id' => ($fruitId !== null && $fruitId !== '') ? (int) $fruitId : 'all',
             'total_stock_kg' => $totalStockKg,
-            'total_batches'  => $batches->count(),
-            'batches'        => $batches,
+            'total_batches' => $batches->count(),
+            'batches' => $batches,
         ], 200);
     }
 
@@ -89,13 +96,14 @@ class InventoryController extends Controller
                 $batch->days_remaining = $daysRemaining;
                 $batch->is_expiring_soon = true;
                 $batch->warning_status = $daysRemaining < 0 ? 'Đã hết hạn' : 'Sắp hết hạn';
+
                 return $batch;
             });
 
         return response()->json([
-            'filter_days'    => $days,
+            'filter_days' => $days,
             'total_warnings' => $batches->count(),
-            'batches'        => $batches,
+            'batches' => $batches,
         ], 200);
     }
 
@@ -107,14 +115,14 @@ class InventoryController extends Controller
         // Hỗ trợ cả 2 kiểu gửi: 1 món hoặc nhiều món {items: [...]}
         if ($request->has('items')) {
             $validated = $request->validate([
-                'items'               => 'required|array|min:1',
-                'items.*.fruit_id'    => 'required|integer|min:1',
+                'items' => 'required|array|min:1',
+                'items.*.fruit_id' => 'required|integer|min:1',
                 'items.*.quantity_kg' => 'required|numeric|min:0.1',
             ]);
             $items = $validated['items'];
         } else {
             $single = $request->validate([
-                'fruit_id'    => 'required|integer|min:1',
+                'fruit_id' => 'required|integer|min:1',
                 'quantity_kg' => 'required|numeric|min:0.1',
             ]);
             $items = [$single];
@@ -162,16 +170,16 @@ class InventoryController extends Controller
                         $remainingToDeduct = round($remainingToDeduct - $takeKg, 2);
 
                         $affectedBatches[] = [
-                            'batch_id'     => $batch->id,
-                            'import_date'  => $batch->import_date->format('Y-m-d'),
-                            'deducted_kg'  => $takeKg,
+                            'batch_id' => $batch->id,
+                            'import_date' => $batch->import_date->format('Y-m-d'),
+                            'deducted_kg' => $takeKg,
                             'remaining_kg' => $batch->quantity_kg,
                         ];
                     }
 
                     $logs[] = [
-                        'fruit_id'         => $fruitId,
-                        'total_deducted'   => $neededKg,
+                        'fruit_id' => $fruitId,
+                        'total_deducted' => $neededKg,
                         'affected_batches' => $affectedBatches,
                     ];
                 }
@@ -188,5 +196,92 @@ class InventoryController extends Controller
                 'message' => $e->getMessage(),
             ], 400);
         }
+    }
+
+    public function reserve(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_id' => ['required', 'integer', 'min:1'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.fruit_id' => ['required', 'integer', 'min:1'],
+            'items.*.quantity_kg' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        try {
+            $reservation = $this->reservations->reserve(
+                (int) $validated['order_id'],
+                $validated['items'],
+            );
+        } catch (\RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], $exception->getCode() === 422 ? 422 : 409);
+        }
+
+        return response()->json([
+            'message' => 'Đã giữ hàng cho đơn hàng.',
+            'data' => [
+                'order_id' => $reservation->order_id,
+                'status' => $reservation->status,
+                'expires_at' => $reservation->expires_at,
+            ],
+        ], 201);
+    }
+
+    public function showReservation(int $orderId): JsonResponse
+    {
+        try {
+            $reservation = $this->reservations->assertReserved($orderId);
+        } catch (\RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 409);
+        }
+
+        return response()->json([
+            'data' => [
+                'order_id' => $reservation->order_id,
+                'status' => $reservation->status,
+                'expires_at' => $reservation->expires_at,
+            ],
+        ]);
+    }
+
+    public function confirmReservation(int $orderId): JsonResponse
+    {
+        try {
+            $reservation = $this->reservations->confirm($orderId);
+        } catch (\RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 409);
+        }
+
+        return response()->json([
+            'message' => 'Đã xác nhận lượng hàng giữ cho đơn hàng.',
+            'data' => [
+                'order_id' => $reservation->order_id,
+                'status' => $reservation->status,
+            ],
+        ]);
+    }
+
+    public function releaseReservation(int $orderId): JsonResponse
+    {
+        try {
+            $reservation = $this->reservations->release($orderId);
+        } catch (\RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 409);
+        }
+
+        return response()->json([
+            'message' => 'Đã giải phóng lượng hàng giữ cho đơn hàng.',
+            'data' => [
+                'order_id' => $reservation?->order_id,
+                'status' => $reservation?->status,
+            ],
+        ]);
     }
 }

@@ -85,6 +85,7 @@ class DatabaseSeeder extends Seeder
             'user_id' => 1,
             'total_amount' => 360000,
             'status' => 'completed',
+            'payment_status' => 'paid',
             'created_at' => now()->subDays(2),
             'updated_at' => now()->subDays(2),
         ]);
@@ -104,6 +105,7 @@ class DatabaseSeeder extends Seeder
             'user_id' => 2,
             'total_amount' => 290000,
             'status' => 'processing',
+            'payment_status' => 'paid',
             'created_at' => now()->subDay(),
             'updated_at' => now()->subDay(),
         ]);
@@ -123,6 +125,7 @@ class DatabaseSeeder extends Seeder
             'user_id' => 3,
             'total_amount' => 130000,
             'status' => 'pending_payment',
+            'payment_status' => 'unpaid',
             'created_at' => now(),
             'updated_at' => now(),
         ]);

@@ -2,28 +2,38 @@
 
 namespace OrderService\Controllers;
 
+use App\OrderService\Contracts\InventoryGateway;
+use App\OrderService\Services\OrderPaymentHandler;
+use DomainException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use OrderService\Models\Order;
 use OrderService\Models\OrderItem;
+use RuntimeException;
 
 class OrderController
 {
+    public function __construct(
+        private readonly InventoryGateway $inventory,
+        private readonly OrderPaymentHandler $paymentHandler,
+    ) {}
+
     /**
      * POST /api/orders
-     * API tạo đơn hàng (gọi HTTP sang ProductService lấy giá và InventoryService trừ kho FIFO).
+     * API tạo đơn hàng, xác nhận giá với ProductService và giữ hàng qua InventoryService.
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'user_id' => 'required|integer|min:1',
             'items' => 'required|array|min:1',
             'items.*.fruit_id' => 'required|integer|min:1',
             'items.*.quantity_kg' => 'required|numeric|gt:0',
         ]);
 
-        $userId = (int) $validated['user_id'];
+        $userId = (int) $request->user('api')->getAuthIdentifier();
         $itemsData = $validated['items'];
 
         $calculatedItems = [];
@@ -36,10 +46,10 @@ class OrderController
 
             try {
                 $unitPrice = $this->fetchFruitPriceFromProductService($fruitId);
-            } catch (\Throwable $e) {
+            } catch (RuntimeException $exception) {
                 return response()->json([
-                    'message' => 'Lỗi khi gọi HTTP sang ProductService lấy giá: ' . $e->getMessage(),
-                ], 422);
+                    'message' => $exception->getMessage(),
+                ], $exception->getCode() === 404 ? 422 : 502);
             }
 
             $lineTotal = round($unitPrice * $quantityKg, 2);
@@ -53,24 +63,14 @@ class OrderController
             ];
         }
 
-        // 2. Gọi HTTP sang InventoryService để trừ kho theo nguyên tắc FIFO
-        foreach ($calculatedItems as $calcItem) {
-            try {
-                $this->deductStockFromInventoryServiceFIFO($calcItem['fruit_id'], $calcItem['quantity_kg']);
-            } catch (\Throwable $e) {
-                return response()->json([
-                    'message' => 'Lỗi khi gọi HTTP sang InventoryService trừ kho FIFO: ' . $e->getMessage(),
-                ], 422);
-            }
-        }
+        $totalAmount = round($totalAmount);
 
-        // 3. Lưu thông tin đơn hàng và chi tiết vào order_db.sqlite
-        DB::connection('order_sqlite')->beginTransaction();
-        try {
+        $order = DB::connection('order_sqlite')->transaction(function () use ($userId, $totalAmount, $calculatedItems): Order {
             $order = Order::create([
                 'user_id' => $userId,
                 'total_amount' => $totalAmount,
                 'status' => 'pending_payment',
+                'payment_status' => 'unpaid',
             ]);
 
             foreach ($calculatedItems as $item) {
@@ -82,12 +82,27 @@ class OrderController
                 ]);
             }
 
-            DB::connection('order_sqlite')->commit();
-        } catch (\Throwable $e) {
-            DB::connection('order_sqlite')->rollBack();
+            return $order;
+        });
+
+        try {
+            $this->inventory->reserve(
+                (int) $order->id,
+                array_map(
+                    static fn (array $item): array => [
+                        'fruit_id' => (int) $item['fruit_id'],
+                        'quantity_kg' => (float) $item['quantity_kg'],
+                    ],
+                    $calculatedItems,
+                ),
+            );
+        } catch (RuntimeException $exception) {
+            $order->update(['status' => 'cancelled']);
+
             return response()->json([
-                'message' => 'Lưu đơn hàng vào OrderService database thất bại: ' . $e->getMessage(),
-            ], 500);
+                'message' => $exception->getMessage(),
+                'order_id' => $order->id,
+            ], $exception->getCode() === 422 ? 422 : 503);
         }
 
         $order->load('items');
@@ -131,7 +146,7 @@ class OrderController
     {
         $order = Order::with('items')->find($id);
 
-        if (!$order) {
+        if (! $order) {
             return response()->json([
                 'message' => "Không tìm thấy đơn hàng #{$id}",
             ], 404);
@@ -155,10 +170,26 @@ class OrderController
 
         $order = Order::find($id);
 
-        if (!$order) {
+        if (! $order) {
             return response()->json([
                 'message' => "Không tìm thấy đơn hàng #{$id}",
             ], 404);
+        }
+
+        if ($request->user('api')?->role !== 'admin') {
+            return response()->json([
+                'message' => 'Bạn không có quyền cập nhật trạng thái đơn hàng.',
+            ], 403);
+        }
+
+        if ($validated['status'] === 'cancelled' && $order->status === 'pending_payment') {
+            try {
+                $this->inventory->release((int) $order->id);
+            } catch (RuntimeException $exception) {
+                return response()->json([
+                    'message' => 'Không thể giải phóng lượng hàng đang giữ: '.$exception->getMessage(),
+                ], 503);
+            }
         }
 
         $order->status = $validated['status'];
@@ -170,6 +201,53 @@ class OrderController
         ], 200);
     }
 
+    public function paymentContext(int $id): JsonResponse
+    {
+        try {
+            return response()->json([
+                'data' => $this->paymentHandler->paymentContext($id),
+            ]);
+        } catch (ModelNotFoundException) {
+            return response()->json(['message' => 'Không tìm thấy đơn hàng.'], 404);
+        } catch (DomainException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        } catch (RuntimeException $exception) {
+            return response()->json(
+                ['message' => $exception->getMessage()],
+                $exception->getCode() === 409 ? 409 : 503,
+            );
+        }
+    }
+
+    public function recordPaymentStatus(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'payment_id' => ['required', 'integer', 'min:1'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'status' => ['required', 'in:paid,failed'],
+            'transaction_reference' => ['required', 'string', 'max:100'],
+        ]);
+
+        try {
+            $order = $this->paymentHandler->applyPaymentStatus(
+                $id,
+                (int) $validated['amount'],
+                $validated['status'],
+            );
+        } catch (ModelNotFoundException) {
+            return response()->json(['message' => 'Không tìm thấy đơn hàng.'], 404);
+        } catch (DomainException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json([
+            'message' => 'Đã cập nhật trạng thái thanh toán.',
+            'data' => $order,
+        ]);
+    }
+
     /**
      * GET /api/orders/statistics
      * API thống kê cơ bản: tổng số đơn, tổng doanh thu, số đơn theo trạng thái.
@@ -177,7 +255,7 @@ class OrderController
     public function statistics()
     {
         $totalOrders = Order::count();
-        $totalRevenue = (float) Order::where('status', '!=', 'cancelled')->sum('total_amount');
+        $totalRevenue = (float) Order::whereNotIn('status', ['cancelled', 'expired'])->sum('total_amount');
         $completedRevenue = (float) Order::where('status', 'completed')->sum('total_amount');
 
         $statusCounts = [
@@ -185,6 +263,7 @@ class OrderController
             'processing' => Order::where('status', 'processing')->count(),
             'completed' => Order::where('status', 'completed')->count(),
             'cancelled' => Order::where('status', 'cancelled')->count(),
+            'expired' => Order::where('status', 'expired')->count(),
         ];
 
         return response()->json([
@@ -194,8 +273,8 @@ class OrderController
                 'total_revenue' => $totalRevenue,
                 'completed_revenue' => $completedRevenue,
                 'status_counts' => $statusCounts,
-                'formatted_total_revenue' => number_format($totalRevenue, 0, ',', '.') . ' đ',
-                'formatted_completed_revenue' => number_format($completedRevenue, 0, ',', '.') . ' đ',
+                'formatted_total_revenue' => number_format($totalRevenue, 0, ',', '.').' đ',
+                'formatted_completed_revenue' => number_format($completedRevenue, 0, ',', '.').' đ',
             ],
         ], 200);
     }
@@ -205,78 +284,26 @@ class OrderController
      */
     protected function fetchFruitPriceFromProductService(int $fruitId): float
     {
-        $serviceUrl = env('PRODUCT_SERVICE_URL', 'http://localhost:8000/api/fruits');
+        $serviceUrl = rtrim((string) config('services.product_service.url'), '/');
+        $response = Http::timeout((int) config('services.product_service.timeout', 5))
+            ->acceptJson()
+            ->get("{$serviceUrl}/{$fruitId}");
 
-        try {
-            $response = Http::timeout(3)->acceptJson()->get("{$serviceUrl}/{$fruitId}");
-            if ($response->successful()) {
-                $body = $response->json();
-                if (isset($body['data']['price_per_kg'])) {
-                    return (float) $body['data']['price_per_kg'];
-                }
-                if (isset($body['price_per_kg'])) {
-                    return (float) $body['price_per_kg'];
-                }
-            }
-            if ($response->status() === 404) {
-                throw new \Exception("404 tại URL: {$serviceUrl}/products/{$fruitId}");
-            }
-        } catch (\Throwable $e) {
-            if (str_contains($e->getMessage(), 'Không tìm thấy trái cây')) {
-                throw $e;
-            }
-            // Cho phép sử dụng bảng giá tham chiếu khi ProductService chưa khởi chạy
-            return $this->getMockFruitPrice($fruitId);
+        if ($response->status() === 404) {
+            throw new RuntimeException("Không tìm thấy trái cây #{$fruitId}.", 404);
         }
 
-        return $this->getMockFruitPrice($fruitId);
-    }
-
-    /**
-     * Gọi HTTP sang InventoryService trừ kho theo FIFO
-     */
-    protected function deductStockFromInventoryServiceFIFO(int $fruitId, float $quantityKg): void
-    {
-       $serviceUrl = env('PRODUCT_SERVICE_URL', 'http://127.0.0.1:8002/api/products');
-
-        try {
-            $response = Http::timeout(3)->acceptJson()->post("{$serviceUrl}/deduct", [
-                'fruit_id' => $fruitId,
-                'quantity_kg' => $quantityKg,
-            ]);
-
-            if ($response->successful()) {
-                return;
-            }
-
-            if ($response->status() === 422 || $response->status() === 400) {
-                $err = $response->json()['message'] ?? "Không đủ tồn kho cho trái cây #{$fruitId}";
-                throw new \Exception($err);
-            }
-        } catch (\Throwable $e) {
-            if (str_contains($e->getMessage(), 'Không đủ tồn kho')) {
-                throw $e;
-            }
-            // Nếu biến môi trường bật mô phỏng hoặc inventory không chạy
-            if (env('INVENTORY_SIMULATION', true)) {
-                return;
-            }
-            throw new \Exception("Không thể kết nối HTTP tới InventoryService ({$serviceUrl}/deduct): " . $e->getMessage());
+        if (! $response->successful()) {
+            throw new RuntimeException('Product Service không thể cung cấp giá sản phẩm.');
         }
-    }
 
-    /**
-     * Bảng giá tham chiếu dự phòng khi ProductService offline
-     */
-    protected function getMockFruitPrice(int $fruitId): float
-    {
-        $prices = [
-            1 => 120000.0, // Táo Envy Mỹ
-            2 => 45000.0,  // Cam Sành Sài Gòn
-            3 => 350000.0, // Nho Mẫu Đơn Nhật
-            4 => 85000.0,  // Xoài Cát Hòa Lộc
-        ];
+        $price = $response->json('data.price_per_kg')
+            ?? $response->json('price_per_kg');
 
-        return $prices[$fruitId] ?? 100000.0;
+        if (! is_numeric($price) || (float) $price <= 0) {
+            throw new RuntimeException('Product Service trả về giá sản phẩm không hợp lệ.');
+        }
+
+        return (float) $price;
     }
 }

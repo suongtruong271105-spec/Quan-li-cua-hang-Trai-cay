@@ -35,4 +35,27 @@ return [
         ],
     ],
 
+    'internal' => [
+        'token' => env('INTERNAL_SERVICE_TOKEN'),
+    ],
+
+    'order_service' => [
+        'url' => env('ORDER_SERVICE_URL', 'http://127.0.0.1:8004/api'),
+        'timeout' => env('ORDER_SERVICE_TIMEOUT', 5),
+    ],
+
+    'product_service' => [
+        'url' => env('PRODUCT_SERVICE_URL', 'http://127.0.0.1:8002/api/fruits'),
+        'timeout' => env('PRODUCT_SERVICE_TIMEOUT', 5),
+    ],
+
+    'inventory_service' => [
+        'url' => env('INVENTORY_SERVICE_URL', 'http://127.0.0.1:8003/api'),
+        'timeout' => env('INVENTORY_SERVICE_TIMEOUT', 5),
+    ],
+
+    'payment_service' => [
+        'url' => env('PAYMENT_SERVICE_URL', 'http://127.0.0.1:8005/api'),
+    ],
+
 ];

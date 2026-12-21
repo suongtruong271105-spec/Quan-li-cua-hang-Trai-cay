@@ -2,15 +2,122 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
+use UserService\Models\User;
 
 class OrderServiceTest extends TestCase
 {
+    private User $customer;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->artisan('db:seed', ['--force' => true]);
+
+        config([
+            'database.connections.user_sqlite.database' => ':memory:',
+            'database.connections.product_sqlite.database' => ':memory:',
+            'database.connections.inventory_sqlite.database' => ':memory:',
+            'database.connections.order_sqlite.database' => ':memory:',
+            'services.internal.token' => 'test-internal-token',
+            'services.product_service.url' => 'http://product-service.test/api/fruits',
+            'services.inventory_service.url' => 'http://inventory-service.test/api',
+        ]);
+
+        foreach (['user_sqlite', 'product_sqlite', 'inventory_sqlite', 'order_sqlite'] as $connection) {
+            DB::purge($connection);
+        }
+
+        Schema::connection('user_sqlite')->create('users', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password');
+            $table->string('role')->default('customer');
+            $table->string('remember_token')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('product_sqlite')->create('fruits', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->decimal('price_per_kg', 10, 2);
+            $table->timestamps();
+        });
+        Schema::connection('inventory_sqlite')->create('inventory_batches', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('fruit_id');
+            $table->decimal('quantity_kg', 10, 2);
+            $table->date('import_date');
+            $table->date('expiry_date');
+            $table->timestamps();
+        });
+        Schema::connection('inventory_sqlite')->create('inventory_reservations', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('order_id')->unique();
+            $table->string('status')->default('reserved');
+            $table->timestamp('expires_at');
+            $table->timestamp('confirmed_at')->nullable();
+            $table->timestamp('released_at')->nullable();
+            $table->timestamps();
+        });
+        Schema::connection('inventory_sqlite')->create('inventory_reservation_items', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('reservation_id')
+                ->constrained('inventory_reservations')
+                ->cascadeOnDelete();
+            $table->unsignedBigInteger('inventory_batch_id');
+            $table->unsignedBigInteger('fruit_id');
+            $table->decimal('quantity_kg', 10, 2);
+            $table->timestamps();
+        });
+        Schema::connection('order_sqlite')->create('orders', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->decimal('total_amount', 12, 2);
+            $table->string('status')->default('pending_payment');
+            $table->string('payment_status', 24)->default('unpaid');
+            $table->timestamps();
+        });
+        Schema::connection('order_sqlite')->create('order_items', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
+            $table->unsignedBigInteger('fruit_id');
+            $table->decimal('quantity_kg', 10, 2);
+            $table->decimal('unit_price', 10, 2);
+            $table->timestamps();
+        });
+
+        $this->customer = User::factory()->create(['email' => 'test@example.com']);
+        User::factory()->create([
+            'email' => 'admin@example.com',
+            'role' => 'admin',
+        ]);
+
+        foreach ([
+            ['user_id' => 1, 'total_amount' => 360000, 'status' => 'completed', 'payment_status' => 'paid'],
+            ['user_id' => 2, 'total_amount' => 290000, 'status' => 'processing', 'payment_status' => 'paid'],
+            ['user_id' => 3, 'total_amount' => 130000, 'status' => 'pending_payment', 'payment_status' => 'unpaid'],
+        ] as $seedOrder) {
+            $orderId = DB::connection('order_sqlite')->table('orders')->insertGetId([
+                ...$seedOrder,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::connection('order_sqlite')->table('order_items')->insert([
+                'order_id' => $orderId,
+                'fruit_id' => 1,
+                'quantity_kg' => 1,
+                'unit_price' => $seedOrder['total_amount'],
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $this->actingAs($this->customer, 'api');
     }
 
     /**
@@ -32,6 +139,7 @@ class OrderServiceTest extends TestCase
                         'processing',
                         'completed',
                         'cancelled',
+                        'expired',
                     ],
                     'formatted_total_revenue',
                     'formatted_completed_revenue',
@@ -110,6 +218,9 @@ class OrderServiceTest extends TestCase
      */
     public function test_can_update_order_status(): void
     {
+        $admin = User::query()->where('email', 'admin@example.com')->firstOrFail();
+        $this->actingAs($admin, 'api');
+
         $response = $this->putJson('/api/orders/1/status', [
             'status' => 'processing',
         ]);
@@ -138,15 +249,16 @@ class OrderServiceTest extends TestCase
                     'price_per_kg' => 120000,
                 ],
             ], 200),
-            '*/api/inventory/deduct' => Http::response([
-                'message' => 'Trừ kho FIFO thành công',
-                'fruit_id' => 1,
-                'deducted_kg' => 2.5,
+            '*/api/internal/inventory/reservations' => Http::response([
+                'message' => 'Đã giữ hàng cho đơn hàng.',
+                'data' => [
+                    'order_id' => 1,
+                    'status' => 'reserved',
+                ],
             ], 200),
         ]);
 
         $payload = [
-            'user_id' => 10,
             'items' => [
                 [
                     'fruit_id' => 1,
@@ -179,16 +291,18 @@ class OrderServiceTest extends TestCase
         });
 
         Http::assertSent(function ($request) {
-            return str_contains($request->url(), '/api/inventory/deduct')
-                && $request['fruit_id'] === 1
-                && $request['quantity_kg'] == 2.5;
+            return str_contains($request->url(), '/api/internal/inventory/reservations')
+                && $request['order_id'] > 0
+                && $request['items'][0]['fruit_id'] === 1
+                && $request['items'][0]['quantity_kg'] == 2.5;
         });
 
         // Kiểm tra đơn đã được lưu vào SQLite của OrderService
         $this->assertDatabaseHas('orders', [
-            'user_id' => 10,
+            'user_id' => $this->customer->id,
             'total_amount' => 300000,
             'status' => 'pending_payment',
+            'payment_status' => 'unpaid',
         ], 'order_sqlite');
     }
 
@@ -201,13 +315,12 @@ class OrderServiceTest extends TestCase
             '*/api/fruits/1' => Http::response([
                 'data' => ['price_per_kg' => 120000],
             ], 200),
-            '*/api/inventory/deduct' => Http::response([
+            '*/api/internal/inventory/reservations' => Http::response([
                 'message' => 'Không đủ tồn kho cho trái cây #1',
             ], 422),
         ]);
 
         $payload = [
-            'user_id' => 10,
             'items' => [
                 [
                     'fruit_id' => 1,
@@ -220,8 +333,122 @@ class OrderServiceTest extends TestCase
 
         $response->assertStatus(422)
             ->assertJsonFragment([
-                'message' => 'Lỗi khi gọi HTTP sang InventoryService trừ kho FIFO: Không đủ tồn kho cho trái cây #1',
+                'message' => 'Không đủ tồn kho cho trái cây #1',
             ]);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $response->json('order_id'),
+            'status' => 'cancelled',
+        ], 'order_sqlite');
+    }
+
+    public function test_order_creation_fails_when_product_service_cannot_confirm_price(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/fruits/1' => Http::response(['message' => 'Unavailable'], 503),
+        ]);
+
+        $this->postJson('/api/orders', [
+            'items' => [['fruit_id' => 1, 'quantity_kg' => 2]],
+        ])->assertStatus(502);
+
+        $this->assertDatabaseCount('orders', 3, 'order_sqlite');
+    }
+
+    public function test_order_is_cancelled_when_inventory_service_is_unavailable(): void
+    {
+        Http::fake([
+            '*/api/fruits/1' => Http::response([
+                'data' => ['price_per_kg' => 120000],
+            ]),
+            '*/api/internal/inventory/reservations' => Http::response([
+                'message' => 'Inventory Service unavailable.',
+            ], 503),
+        ]);
+
+        $response = $this->postJson('/api/orders', [
+            'items' => [['fruit_id' => 1, 'quantity_kg' => 2]],
+        ]);
+
+        $response->assertStatus(503);
+        $this->assertDatabaseHas('orders', [
+            'id' => $response->json('order_id'),
+            'status' => 'cancelled',
+        ], 'order_sqlite');
+    }
+
+    public function test_payment_context_returns_409_and_expires_order_without_active_reservation(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://inventory-service.test/api/internal/inventory/reservations/3' => Http::response([
+                'message' => 'No active inventory reservation exists for this order.',
+            ], 409),
+            'http://inventory-service.test/api/internal/inventory/reservations/3/release' => Http::response([
+                'message' => 'Đã giải phóng lượng hàng giữ cho đơn hàng.',
+            ]),
+        ]);
+
+        $this->withHeader('X-Internal-Service-Token', 'test-internal-token')
+            ->getJson('/api/internal/orders/3/payment-context')
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The payment reservation for this order has expired.');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => 3,
+            'status' => 'expired',
+        ], 'order_sqlite');
+        Http::assertSent(fn ($request): bool => str_ends_with(
+            $request->url(),
+            '/internal/inventory/reservations/3/release',
+        ));
+    }
+
+    public function test_expiration_command_marks_orders_expired_without_active_reservations(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://inventory-service.test/api/internal/inventory/reservations/3' => Http::response([
+                'message' => 'No active inventory reservation exists for this order.',
+            ], 409),
+            'http://inventory-service.test/api/internal/inventory/reservations/3/release' => Http::response([
+                'message' => 'Đã giải phóng lượng hàng giữ cho đơn hàng.',
+            ]),
+        ]);
+
+        $this->artisan('orders:expire-pending-payments')->assertExitCode(0);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => 3,
+            'status' => 'expired',
+        ], 'order_sqlite');
+    }
+
+    public function test_expiration_command_keeps_orders_with_active_reservations_pending(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://inventory-service.test/api/internal/inventory/reservations/3' => Http::response([
+                'data' => [
+                    'order_id' => 3,
+                    'status' => 'reserved',
+                    'expires_at' => now()->addMinutes(15)->toIso8601String(),
+                ],
+            ]),
+        ]);
+
+        $this->artisan('orders:expire-pending-payments')->assertExitCode(0);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => 3,
+            'status' => 'pending_payment',
+        ], 'order_sqlite');
+        Http::assertNotSent(fn ($request): bool => str_ends_with(
+            $request->url(),
+            '/internal/inventory/reservations/3/release',
+        ));
     }
 
     /**
@@ -232,6 +459,5 @@ class OrderServiceTest extends TestCase
         $response = $this->get('/admin/orders');
         $response->assertStatus(200);
         $response->assertSee('OrderService');
-        $response->assertSee('order_db.sqlite');
     }
 }

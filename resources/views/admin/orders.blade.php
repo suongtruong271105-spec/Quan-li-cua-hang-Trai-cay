@@ -9,6 +9,7 @@
     .badge-processing { background-color: #DBEAFE; color: #1E40AF; border: 1px solid #93C5FD; font-weight: 600; padding: 0.35rem 0.65rem; border-radius: 20px; font-size: 0.8rem; display: inline-block; }
     .badge-completed { background-color: #D1FAE5; color: #065F46; border: 1px solid #6EE7B7; font-weight: 600; padding: 0.35rem 0.65rem; border-radius: 20px; font-size: 0.8rem; display: inline-block; }
     .badge-cancelled { background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; font-weight: 600; padding: 0.35rem 0.65rem; border-radius: 20px; font-size: 0.8rem; display: inline-block; }
+    .badge-expired { background-color: #FFEDD5; color: #9A3412; border: 1px solid #FDBA74; font-weight: 600; padding: 0.35rem 0.65rem; border-radius: 20px; font-size: 0.8rem; display: inline-block; }
 
     /* Stat Cards */
     .stat-card {
@@ -145,6 +146,7 @@
                 <option value="processing">Đang xử lý (Processing)</option>
                 <option value="completed">Đã hoàn thành (Completed)</option>
                 <option value="cancelled">Đã hủy (Cancelled)</option>
+                <option value="expired">Hết hạn thanh toán (Expired)</option>
             </select>
         </div>
     </div>
@@ -298,7 +300,8 @@
         'pending_payment': { label: 'Chờ thanh toán', class: 'badge-pending_payment' },
         'processing': { label: 'Đang xử lý', class: 'badge-processing' },
         'completed': { label: 'Đã hoàn thành', class: 'badge-completed' },
-        'cancelled': { label: 'Đã hủy', class: 'badge-cancelled' }
+        'cancelled': { label: 'Đã hủy', class: 'badge-cancelled' },
+        'expired': { label: 'Hết hạn thanh toán', class: 'badge-expired' }
     };
 
     function formatCurrency(amount) {

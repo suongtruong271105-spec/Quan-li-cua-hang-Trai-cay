@@ -1,5 +1,6 @@
 <?php
 
+use App\PaymentService\Controllers\PaymentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use InventoryService\Controllers\InventoryController;
@@ -40,9 +41,35 @@ Route::middleware('auth:api')->group(function () {
 Route::prefix('orders')->group(function () {
     Route::get('/statistics', [OrderController::class, 'statistics']);
     Route::get('/', [OrderController::class, 'index']);
-    Route::post('/', [OrderController::class, 'store']);
+    Route::post('/', [OrderController::class, 'store'])->middleware('auth:api');
     Route::get('/{id}', [OrderController::class, 'show']);
-    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus']);
+    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus'])
+        ->middleware('auth:api');
+});
+
+Route::middleware('internal.service')->prefix('internal')->group(function () {
+    Route::get('/orders/{id}/payment-context', [OrderController::class, 'paymentContext'])
+        ->whereNumber('id');
+    Route::post('/orders/{id}/payment-status', [OrderController::class, 'recordPaymentStatus'])
+        ->whereNumber('id');
+
+    Route::post('/inventory/reservations', [InventoryController::class, 'reserve']);
+    Route::get('/inventory/reservations/{orderId}', [InventoryController::class, 'showReservation'])
+        ->whereNumber('orderId');
+    Route::post('/inventory/reservations/{orderId}/confirm', [InventoryController::class, 'confirmReservation'])
+        ->whereNumber('orderId');
+    Route::post('/inventory/reservations/{orderId}/release', [InventoryController::class, 'releaseReservation'])
+        ->whereNumber('orderId');
+});
+
+Route::prefix('payments')->group(function () {
+    Route::get('/vnpay/return', [PaymentController::class, 'vnpayReturn']);
+    Route::get('/vnpay/ipn', [PaymentController::class, 'vnpayIpn']);
+
+    Route::middleware('auth:api')->group(function () {
+        Route::post('/', [PaymentController::class, 'store']);
+        Route::get('/{paymentId}', [PaymentController::class, 'show'])->whereNumber('paymentId');
+    });
 });
 
 // ==========================================
@@ -57,7 +84,7 @@ Route::prefix('fruits')->group(function () {
     Route::post('/', [ProductController::class, 'store']);
     Route::put('/{id}', [ProductController::class, 'update']);
     Route::delete('/{id}', [ProductController::class, 'destroy']);
-    
+
 });
 
 // ==========================================
