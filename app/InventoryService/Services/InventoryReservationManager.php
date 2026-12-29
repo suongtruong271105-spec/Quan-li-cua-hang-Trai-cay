@@ -4,35 +4,47 @@ namespace App\InventoryService\Services;
 
 use App\InventoryService\Models\InventoryReservation;
 use App\InventoryService\Models\InventoryReservationItem;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use InventoryService\Models\InventoryBatch;
+use InventoryService\Models\InventoryMovement;
 use RuntimeException;
 
 class InventoryReservationManager
 {
     /**
-     * @param  array<int, array{fruit_id: int, quantity_kg: float|int}>  $items
+     * @param  array<int, array{fruit_id: int, quantity_kg: float|int, promotion_id?: int|null}>  $items
      */
     public function reserve(int $orderId, array $items): InventoryReservation
     {
-        return DB::connection('inventory_sqlite')->transaction(function () use ($orderId, $items): InventoryReservation {
+        $today = Carbon::today()->toDateString();
+
+        return DB::connection('inventory_sqlite')->transaction(function () use ($orderId, $items, $today): InventoryReservation {
+            // Nhóm theo fruit_id + promotion_id để tách riêng hàng thường và hàng khuyến mãi
             $requested = collect($items)
-                ->groupBy(fn (array $item): int => (int) $item['fruit_id'])
-                ->map(fn ($fruitItems): float => round((float) $fruitItems->sum('quantity_kg'), 2));
+                ->groupBy(fn(array $item): string => (int) $item['fruit_id'] . ':' . ($item['promotion_id'] ?? 'null'))
+                ->map(fn($group): array => [
+                    'fruit_id' => (int) $group->first()['fruit_id'],
+                    'promotion_id' => isset($group->first()['promotion_id']) ? (int) $group->first()['promotion_id'] : null,
+                    'quantity_kg' => round((float) $group->sum('quantity_kg'), 2),
+                ]);
 
             $existing = InventoryReservation::query()->where('order_id', $orderId)->first();
             if ($existing) {
                 $existingItems = $existing->items()
                     ->get()
-                    ->groupBy('fruit_id')
-                    ->map(fn ($fruitItems): float => round((float) $fruitItems->sum('quantity_kg'), 2));
+                    ->groupBy(fn($item): string => (int) $item->fruit_id . ':' . ($item->promotion_id ?? 'null'))
+                    ->map(fn($group): float => round((float) $group->sum('quantity_kg'), 2))
+                    ->all();
 
-                $requestedQuantities = $requested->all();
-                $existingQuantities = $existingItems->all();
+                $requestedQuantities = $requested
+                    ->map(fn(array $entry): float => $entry['quantity_kg'])
+                    ->all();
+
                 ksort($requestedQuantities);
-                ksort($existingQuantities);
+                ksort($existingItems);
 
-                if ($existingQuantities !== $requestedQuantities) {
+                if ($existingItems !== $requestedQuantities) {
                     throw new RuntimeException('Reservation already exists with different items.');
                 }
 
@@ -51,15 +63,27 @@ class InventoryReservationManager
                 ),
             ]);
 
-            foreach ($requested as $fruitId => $quantityKg) {
-                $batches = InventoryBatch::query()
-                    ->where('fruit_id', (int) $fruitId)
+            foreach ($requested as $entry) {
+                $fruitId = $entry['fruit_id'];
+                $promotionId = $entry['promotion_id'];
+                $quantityKg = $entry['quantity_kg'];
+
+                $batchQuery = InventoryBatch::query()
+                    ->where('fruit_id', $fruitId)
                     ->where('quantity_kg', '>', 0)
+                    ->where('status', '!=', 'disposed')
+                    ->whereDate('expiry_date', '>=', $today)
+                    ->orderBy('expiry_date') // FEFO: hết hạn trước ưu tiên trước
                     ->orderBy('import_date')
-                    ->orderBy('expiry_date')
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get();
+                    ->orderBy('id');
+
+                if ($promotionId !== null) {
+                    $batchQuery->where('promotion_id', $promotionId);
+                } else {
+                    $batchQuery->whereNull('promotion_id');
+                }
+
+                $batches = $batchQuery->lockForUpdate()->get();
 
                 $reservedByBatch = DB::connection('inventory_sqlite')
                     ->table('inventory_reservation_items as items')
@@ -72,15 +96,16 @@ class InventoryReservationManager
                     ->pluck('reserved_kg', 'inventory_batch_id');
 
                 $availableKg = round((float) $batches->sum(
-                    fn (InventoryBatch $batch): float => max(
+                    fn(InventoryBatch $batch): float => max(
                         0,
                         (float) $batch->quantity_kg - (float) ($reservedByBatch[$batch->id] ?? 0),
                     ),
                 ), 2);
 
                 if ($availableKg < $quantityKg) {
+                    $label = $promotionId !== null ? "ưu đãi #{$promotionId}" : 'thông thường';
                     throw new RuntimeException(
-                        "Trái cây ID {$fruitId} không đủ tồn kho khả dụng (Cần: {$quantityKg} kg, Hiện còn: {$availableKg} kg).",
+                        "Trái cây ID {$fruitId} ({$label}) không đủ tồn kho khả dụng (Cần: {$quantityKg} kg, Hiện còn: {$availableKg} kg).",
                         422,
                     );
                 }
@@ -101,11 +126,29 @@ class InventoryReservationManager
                         continue;
                     }
 
+                    $reservedKg = round($reservedKg, 2);
+                    $unitCost = round((float) $batch->unit_cost, 2);
+
                     InventoryReservationItem::create([
                         'reservation_id' => $reservation->id,
                         'inventory_batch_id' => $batch->id,
-                        'fruit_id' => (int) $fruitId,
-                        'quantity_kg' => round($reservedKg, 2),
+                        'fruit_id' => $fruitId,
+                        'quantity_kg' => $reservedKg,
+                        'unit_cost' => $unitCost,
+                        'promotion_id' => $promotionId,
+                    ]);
+
+                    InventoryMovement::create([
+                        'inventory_batch_id' => $batch->id,
+                        'fruit_id' => $fruitId,
+                        'type' => 'reserve',
+                        'quantity_change' => 0,
+                        'quantity_before' => round((float) $batch->quantity_kg, 2),
+                        'quantity_after' => round((float) $batch->quantity_kg, 2),
+                        'unit_cost' => $unitCost,
+                        'reference_type' => 'order',
+                        'reference_id' => $orderId,
+                        'note' => "Giữ {$reservedKg} kg cho đơn #{$orderId}" . ($promotionId !== null ? " (KM #{$promotionId})" : ''),
                     ]);
 
                     $remainingKg = round($remainingKg - $reservedKg, 2);
@@ -138,15 +181,32 @@ class InventoryReservationManager
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                if ((float) $batch->quantity_kg < (float) $item->quantity_kg) {
+                $beforeQty = round((float) $batch->quantity_kg, 2);
+                $exportQty = round((float) $item->quantity_kg, 2);
+
+                if ($beforeQty < $exportQty) {
                     throw new RuntimeException('Reserved inventory is no longer available.', 409);
                 }
 
-                $batch->quantity_kg = round(
-                    (float) $batch->quantity_kg - (float) $item->quantity_kg,
-                    2,
-                );
+                $afterQty = round($beforeQty - $exportQty, 2);
+                $batch->quantity_kg = $afterQty;
+                if ($afterQty <= 0) {
+                    $batch->status = 'depleted';
+                }
                 $batch->save();
+
+                InventoryMovement::create([
+                    'inventory_batch_id' => $batch->id,
+                    'fruit_id' => (int) $item->fruit_id,
+                    'type' => 'export',
+                    'quantity_change' => -$exportQty,
+                    'quantity_before' => $beforeQty,
+                    'quantity_after' => $afterQty,
+                    'unit_cost' => round((float) ($item->unit_cost ?? $batch->unit_cost), 2),
+                    'reference_type' => 'order',
+                    'reference_id' => $orderId,
+                    'note' => "Xuất kho xác nhận đơn #{$orderId}" . ($item->promotion_id ? " (KM #{$item->promotion_id})" : ''),
+                ]);
             }
 
             $reservation->update([
@@ -187,6 +247,26 @@ class InventoryReservationManager
 
             if ($reservation->status === 'confirmed') {
                 throw new RuntimeException('Confirmed inventory cannot be released.', 409);
+            }
+
+            foreach ($reservation->items as $item) {
+                $batch = InventoryBatch::query()->whereKey($item->inventory_batch_id)->first();
+                if (! $batch) {
+                    continue;
+                }
+
+                InventoryMovement::create([
+                    'inventory_batch_id' => $batch->id,
+                    'fruit_id' => (int) $item->fruit_id,
+                    'type' => 'release',
+                    'quantity_change' => 0,
+                    'quantity_before' => round((float) $batch->quantity_kg, 2),
+                    'quantity_after' => round((float) $batch->quantity_kg, 2),
+                    'unit_cost' => round((float) ($item->unit_cost ?? $batch->unit_cost), 2),
+                    'reference_type' => 'order',
+                    'reference_id' => $orderId,
+                    'note' => "Giải phóng {$item->quantity_kg} kg từ đơn hủy/hết hạn #{$orderId}",
+                ]);
             }
 
             $reservation->update([
