@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::connection('product_sqlite')->table('fruits', function (Blueprint $table) {
-            $table->string('image_url')->nullable();
-        });
+        if (!Schema::connection('product_sqlite')->hasColumn('fruits', 'image_url')) {
+            Schema::connection('product_sqlite')->table('fruits', function (Blueprint $table) {
+                $table->string('image_url')->nullable();
+            });
+        }
     }
 
     /**

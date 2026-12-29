@@ -24,7 +24,7 @@ Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware
 Route::post('/resend-verification-otp', [AuthController::class, 'resendVerificationOtp'])->middleware('throttle:3,1');
 
 Route::middleware('auth:api')->group(function () {
-    Route::get('/me', fn (Request $request) => response()->json([
+    Route::get('/me', fn(Request $request) => response()->json([
         'user' => $request->user('api'),
     ]));
 
@@ -84,15 +84,20 @@ Route::prefix('fruits')->group(function () {
     Route::post('/', [ProductController::class, 'store']);
     Route::put('/{id}', [ProductController::class, 'update']);
     Route::delete('/{id}', [ProductController::class, 'destroy']);
-
 });
 
 // ==========================================
-// 4. INVENTORY SERVICE (Quản lý kho & FIFO)
+// 4. INVENTORY SERVICE (Quản lý kho, FEFO, giá nhập & tiêu hủy)
 // ==========================================
 Route::prefix('inventory')->group(function () {
     Route::get('/', [InventoryController::class, 'index']);
+    Route::get('/summary', [InventoryController::class, 'summary']);
     Route::get('/expiring', [InventoryController::class, 'expiring']);
+    Route::get('/cost-stats', [InventoryController::class, 'costStats']);
+    Route::get('/disposals', [InventoryController::class, 'disposals']);
+    Route::get('/movements', [InventoryController::class, 'movements']);
     Route::post('/', [InventoryController::class, 'store']);
     Route::post('/deduct', [InventoryController::class, 'deduct']);
+    Route::post('/dispose', [InventoryController::class, 'dispose']);
+    Route::patch('/batches/{id}/promotion', [InventoryController::class, 'assignPromotion'])->whereNumber('id');
 });
