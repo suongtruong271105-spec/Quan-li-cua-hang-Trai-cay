@@ -3,6 +3,7 @@
 namespace OrderService\Controllers;
 
 use App\OrderService\Contracts\InventoryGateway;
+use App\OrderService\Services\OrderAnalyticsService;
 use App\OrderService\Services\OrderPaymentHandler;
 use App\OrderService\Services\OrderPricingService;
 use App\OrderService\Services\OrderStateMachine;
@@ -24,6 +25,7 @@ class OrderController
         private readonly OrderPaymentHandler $paymentHandler,
         private readonly OrderPricingService $pricingService,
         private readonly OrderStateMachine $stateMachine,
+        private readonly OrderAnalyticsService $analyticsService,
     ) {}
 
     /**
@@ -118,6 +120,7 @@ class OrderController
                             'order_id' => $order->id,
                             'fruit_id' => $item['fruit_id'],
                             'product_name' => $item['product_name'],
+                            'category_name' => $item['category_name'],
                             'quantity_kg' => $item['quantity_kg'],
                             'original_unit_price' => $item['original_unit_price'],
                             'unit_price' => $item['unit_price'],
@@ -228,7 +231,7 @@ class OrderController
             $query->where('status', (string) $request->query('status'));
         }
 
-        $orders = $query->get();
+        $orders = $query->get()->map(fn (Order $order): array => $this->presentOrder($order));
 
         return response()->json([
             'message' => 'Lấy danh sách đơn hàng thành công',
@@ -263,7 +266,7 @@ class OrderController
 
         return response()->json([
             'message' => 'Lấy chi tiết đơn hàng thành công',
-            'data' => $order,
+            'data' => $this->presentOrder($order),
         ], 200);
     }
 
@@ -440,8 +443,8 @@ class OrderController
     }
 
     /**
-     * GET /api/orders/statistics
-     * API thống kê cơ bản (chỉ admin).
+     * GET /api/orders/statistics (và alias /api/orders/analytics)
+     * API thống kê kinh doanh đầy đủ 6 nhóm chỉ tiêu (chỉ admin).
      */
     public function statistics(Request $request): JsonResponse
     {
@@ -451,32 +454,40 @@ class OrderController
             ], 403);
         }
 
-        $totalOrders = Order::count();
-        $totalRevenue = (float) Order::whereNotIn('status', [
-            OrderStateMachine::STATUS_CANCELLED,
-            OrderStateMachine::STATUS_EXPIRED,
-        ])->sum('total_amount');
-        $completedRevenue = (float) Order::where('status', OrderStateMachine::STATUS_COMPLETED)->sum('total_amount');
+        $validated = $request->validate([
+            'from' => ['sometimes', 'nullable', 'date'],
+            'to' => ['sometimes', 'nullable', 'date', 'after_or_equal:from'],
+            'tz' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'top_limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:50'],
+        ]);
 
-        $statusCounts = [
-            OrderStateMachine::STATUS_PENDING_PAYMENT => Order::where('status', OrderStateMachine::STATUS_PENDING_PAYMENT)->count(),
-            OrderStateMachine::STATUS_PROCESSING => Order::where('status', OrderStateMachine::STATUS_PROCESSING)->count(),
-            OrderStateMachine::STATUS_COMPLETED => Order::where('status', OrderStateMachine::STATUS_COMPLETED)->count(),
-            OrderStateMachine::STATUS_CANCELLED => Order::where('status', OrderStateMachine::STATUS_CANCELLED)->count(),
-            OrderStateMachine::STATUS_EXPIRED => Order::where('status', OrderStateMachine::STATUS_EXPIRED)->count(),
-        ];
+        $dashboard = $this->analyticsService->buildDashboard([
+            'from' => $validated['from'] ?? null,
+            'to' => $validated['to'] ?? null,
+            'timezone' => $validated['tz'] ?? null,
+            'top_limit' => $validated['top_limit'] ?? 10,
+        ]);
 
         return response()->json([
-            'message' => 'Thống kê cơ bản tình hình kinh doanh',
-            'data' => [
-                'total_orders' => $totalOrders,
-                'total_revenue' => $totalRevenue,
-                'completed_revenue' => $completedRevenue,
-                'status_counts' => $statusCounts,
-                'formatted_total_revenue' => number_format($totalRevenue, 0, ',', '.').' đ',
-                'formatted_completed_revenue' => number_format($completedRevenue, 0, ',', '.').' đ',
-            ],
+            'message' => 'Thống kê tình hình kinh doanh',
+            'data' => $dashboard,
         ], 200);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function presentOrder(Order $order): array
+    {
+        $profit = $this->analyticsService->calculateOrderProfit($order);
+        $data = $order->toArray();
+        $data['is_revenue_recognized'] = $profit['is_recognized'];
+        $data['gross_profit'] = $profit['gross_profit'];
+        $data['gross_margin_percent'] = $profit['gross_margin_percent'];
+        $data['has_missing_cost_snapshot'] = $profit['has_missing_cost_snapshot'];
+        $data['allowed_transitions'] = $this->stateMachine->allowedTransitions((string) $order->status);
+
+        return $data;
     }
 
     private function resolveIdempotencyKey(Request $request, ?string $bodyKey): ?string

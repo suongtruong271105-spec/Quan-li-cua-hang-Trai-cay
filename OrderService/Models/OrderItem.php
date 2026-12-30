@@ -18,6 +18,7 @@ class OrderItem extends Model
         'order_id',
         'fruit_id',
         'product_name',
+        'category_name',
         'quantity_kg',
         'original_unit_price',
         'unit_price',

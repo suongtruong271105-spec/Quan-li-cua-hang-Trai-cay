@@ -15,6 +15,7 @@ class OrderPricingService
      * @return array{
      *     fruit_id: int,
      *     product_name: string|null,
+     *     category_name: string|null,
      *     quantity_kg: float,
      *     original_unit_price: float,
      *     unit_price: float,
@@ -98,9 +99,19 @@ class OrderPricingService
             ? round($costPricePerKg * $quantityKg, 2)
             : 0.0;
 
+        $categoryName = null;
+        if (isset($product['category_name']) && is_string($product['category_name']) && trim($product['category_name']) !== '') {
+            $categoryName = trim($product['category_name']);
+        } elseif (isset($product['category']) && is_string($product['category']) && trim($product['category']) !== '') {
+            $categoryName = trim($product['category']);
+        } elseif (isset($product['category']['name']) && is_string($product['category']['name']) && trim($product['category']['name']) !== '') {
+            $categoryName = trim($product['category']['name']);
+        }
+
         return [
             'fruit_id' => $fruitId,
             'product_name' => isset($product['name']) && is_string($product['name']) ? $product['name'] : null,
+            'category_name' => $categoryName,
             'quantity_kg' => $quantityKg,
             'original_unit_price' => $originalUnitPrice,
             'unit_price' => $unitPrice,

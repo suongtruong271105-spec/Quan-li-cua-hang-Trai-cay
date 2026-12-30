@@ -106,6 +106,7 @@ class OrderServiceTest extends TestCase
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
             $table->unsignedBigInteger('fruit_id');
             $table->string('product_name', 255)->nullable();
+            $table->string('category_name', 120)->nullable();
             $table->decimal('quantity_kg', 10, 2);
             $table->decimal('original_unit_price', 12, 2)->nullable();
             $table->decimal('unit_price', 10, 2);
