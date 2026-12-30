@@ -35,7 +35,7 @@ class PaymentController
             return response()->json(['message' => $exception->getMessage()], 409);
         } catch (ModelNotFoundException) {
             return response()->json(['message' => 'Không tìm thấy đơn hàng.'], 404);
-        } catch (LogicException $exception) {
+        } catch (LogicException) {
             return response()->json([
                 'message' => 'Cổng thanh toán chưa được cấu hình đầy đủ.',
             ], 503);
@@ -77,13 +77,23 @@ class PaymentController
     public function vnpayIpn(Request $request): JsonResponse
     {
         try {
-            $this->payments->processCallback($request->query());
+            $outcome = $this->payments->processCallback($request->query());
         } catch (InvalidArgumentException) {
             return response()->json(['RspCode' => '97', 'Message' => 'Invalid signature']);
         } catch (ModelNotFoundException) {
             return response()->json(['RspCode' => '01', 'Message' => 'Order not found']);
         } catch (DomainException) {
             return response()->json(['RspCode' => '04', 'Message' => 'Invalid amount or transaction']);
+        } catch (RuntimeException $exception) {
+            if ($exception->getCode() === 409) {
+                return response()->json(['RspCode' => '02', 'Message' => 'Order cannot accept this payment']);
+            }
+
+            return response()->json(['RspCode' => '99', 'Message' => 'Order sync failed, retry later']);
+        }
+
+        if ($outcome['already_confirmed']) {
+            return response()->json(['RspCode' => '02', 'Message' => 'Order already confirmed']);
         }
 
         return response()->json(['RspCode' => '00', 'Message' => 'Confirm Success']);
@@ -95,7 +105,8 @@ class PaymentController
         $paymentId = null;
 
         try {
-            $payment = $this->payments->processCallback($request->query());
+            $outcome = $this->payments->processCallback($request->query());
+            $payment = $outcome['payment'];
             $result = $payment->status;
             $paymentId = $payment->id;
         } catch (InvalidArgumentException) {
@@ -104,6 +115,8 @@ class PaymentController
             $result = 'not_found';
         } catch (DomainException) {
             $result = 'mismatch';
+        } catch (RuntimeException) {
+            $result = 'sync_failed';
         }
 
         $url = (string) config('payments.frontend_return_url');
@@ -129,6 +142,7 @@ class PaymentController
             'status' => $payment->status,
             'provider_transaction_id' => $payment->provider_transaction_id,
             'paid_at' => $payment->paid_at,
+            'order_synced_at' => $payment->order_synced_at,
         ];
     }
 }

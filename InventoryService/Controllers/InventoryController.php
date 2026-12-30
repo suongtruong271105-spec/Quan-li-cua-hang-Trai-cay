@@ -26,6 +26,9 @@ class InventoryController extends Controller
             'quantity_kg' => 'required|numeric|min:0.1',
             'import_date' => 'required|date',
             'expiry_date' => 'required|date|after_or_equal:import_date',
+            'is_promotion' => 'sometimes|boolean',
+            'cost_price_per_kg' => 'sometimes|nullable|numeric|min:0',
+            'promotion_price_per_kg' => 'sometimes|nullable|numeric|min:0',
         ]);
 
         $batch = InventoryBatch::create($validated);
@@ -205,6 +208,8 @@ class InventoryController extends Controller
             'items' => ['required', 'array', 'min:1'],
             'items.*.fruit_id' => ['required', 'integer', 'min:1'],
             'items.*.quantity_kg' => ['required', 'numeric', 'gt:0'],
+            'items.*.is_promotion' => ['sometimes', 'boolean'],
+            'items.*.promotion_batch_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
         ]);
 
         try {
@@ -224,6 +229,13 @@ class InventoryController extends Controller
                 'order_id' => $reservation->order_id,
                 'status' => $reservation->status,
                 'expires_at' => $reservation->expires_at,
+                'items' => $reservation->items->map(static fn ($item): array => [
+                    'inventory_batch_id' => (int) $item->inventory_batch_id,
+                    'fruit_id' => (int) $item->fruit_id,
+                    'quantity_kg' => (float) $item->quantity_kg,
+                    'is_promotion' => (bool) $item->is_promotion,
+                    'unit_cost_per_kg' => $item->unit_cost_per_kg !== null ? (float) $item->unit_cost_per_kg : null,
+                ])->values()->all(),
             ],
         ], 201);
     }

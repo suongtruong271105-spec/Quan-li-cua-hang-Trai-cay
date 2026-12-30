@@ -21,6 +21,8 @@ class Payment extends Model
         'payment_url',
         'gateway_response',
         'paid_at',
+        'order_synced_at',
+        'order_sync_error',
     ];
 
     protected function casts(): array
@@ -31,6 +33,7 @@ class Payment extends Model
             'amount' => 'integer',
             'gateway_response' => 'array',
             'paid_at' => 'datetime',
+            'order_synced_at' => 'datetime',
         ];
     }
 }

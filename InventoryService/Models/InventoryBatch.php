@@ -18,12 +18,21 @@ class InventoryBatch extends Model
         'quantity_kg',
         'import_date',
         'expiry_date',
+        'is_promotion',
+        'cost_price_per_kg',
+        'promotion_price_per_kg',
     ];
 
-    protected $casts = [
-        'fruit_id'    => 'integer',
-        'quantity_kg' => 'float',
-        'import_date' => 'date:Y-m-d',
-        'expiry_date' => 'date:Y-m-d',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'fruit_id' => 'integer',
+            'quantity_kg' => 'float',
+            'import_date' => 'date:Y-m-d',
+            'expiry_date' => 'date:Y-m-d',
+            'is_promotion' => 'boolean',
+            'cost_price_per_kg' => 'float',
+            'promotion_price_per_kg' => 'float',
+        ];
+    }
 }

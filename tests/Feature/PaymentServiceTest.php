@@ -57,6 +57,8 @@ class PaymentServiceTest extends TestCase
             $table->text('payment_url')->nullable();
             $table->json('gateway_response')->nullable();
             $table->timestamp('paid_at')->nullable();
+            $table->timestamp('order_synced_at')->nullable()->index();
+            $table->text('order_sync_error')->nullable();
             $table->timestamps();
         });
 
@@ -198,10 +200,158 @@ class PaymentServiceTest extends TestCase
         $this->assertSame('paid', $payment->status);
         $this->assertSame('VNPTXN123', $payment->provider_transaction_id);
         $this->assertNotNull($payment->paid_at);
+        $this->assertNotNull($payment->order_synced_at);
+        $this->assertNull($payment->order_sync_error);
 
         Http::assertSent(fn ($request): bool => str_contains($request->url(), '/payment-status')
             && $request['payment_id'] === $payment->id
             && $request['status'] === 'paid');
+    }
+
+    public function test_duplicate_vnpay_ipn_returns_already_confirmed_without_double_notifying_order_service(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://order-service.test/api/internal/orders/42/payment-context' => Http::response([
+                'data' => [
+                    'id' => 42,
+                    'user_id' => $this->customer->id,
+                    'total_amount' => 325000,
+                    'status' => 'pending_payment',
+                    'reservation_expires_at' => now()->addMinutes(15)->toIso8601String(),
+                ],
+            ]),
+            'http://order-service.test/api/internal/orders/42/payment-status' => Http::response([
+                'message' => 'Đã cập nhật trạng thái thanh toán.',
+            ]),
+        ]);
+
+        $payment = $this->createPayment();
+        $callback = $this->signedCallback($payment);
+
+        // Lần 1: Xác nhận thành công
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($callback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '00');
+
+        // Lần 2: Callback trùng -> RspCode 02, không gọi lại Order Service
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($callback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '02')
+            ->assertJsonPath('Message', 'Order already confirmed');
+
+        Http::assertSentCount(2); // 1 payment-context + 1 payment-status
+    }
+
+    public function test_vnpay_prevents_double_charge_when_order_already_paid(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://order-service.test/api/internal/orders/42/payment-context' => Http::response([
+                'data' => [
+                    'id' => 42,
+                    'user_id' => $this->customer->id,
+                    'total_amount' => 325000,
+                    'status' => 'pending_payment',
+                    'reservation_expires_at' => now()->addMinutes(15)->toIso8601String(),
+                ],
+            ]),
+            'http://order-service.test/api/internal/orders/42/payment-status' => Http::response([
+                'message' => 'Đã cập nhật trạng thái thanh toán.',
+            ]),
+        ]);
+
+        $payment = $this->createPayment();
+        $firstCallback = $this->signedCallback($payment, ['vnp_TransactionNo' => 'TXN-FIRST']);
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($firstCallback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '00');
+
+        // Tạo payment mới cho đơn đã paid -> 409
+        $this->withHeaders($this->customerHeaders())
+            ->postJson('/api/payments', ['order_id' => 42])
+            ->assertStatus(409);
+
+        // Callback khác transaction_no cho payment đã paid -> RspCode 04
+        $secondCallback = $this->signedCallback($payment, ['vnp_TransactionNo' => 'TXN-SECOND']);
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($secondCallback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '04');
+
+        $payment->refresh();
+        $this->assertSame('TXN-FIRST', $payment->provider_transaction_id);
+        $this->assertSame('paid', $payment->status);
+    }
+
+    public function test_vnpay_ipn_retries_order_sync_after_transient_order_service_failure(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://order-service.test/api/internal/orders/42/payment-context' => Http::response([
+                'data' => [
+                    'id' => 42,
+                    'user_id' => $this->customer->id,
+                    'total_amount' => 325000,
+                    'status' => 'pending_payment',
+                    'reservation_expires_at' => now()->addMinutes(15)->toIso8601String(),
+                ],
+            ]),
+            'http://order-service.test/api/internal/orders/42/payment-status' => Http::sequence()
+                ->push(['message' => 'Temporary outage'], 503)
+                ->push(['message' => 'Đã cập nhật trạng thái thanh toán.'], 200),
+        ]);
+
+        $payment = $this->createPayment();
+        $callback = $this->signedCallback($payment);
+
+        // Lần 1: OrderService lỗi 503 -> IPN trả 99 để VNPay retry
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($callback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '99');
+
+        $payment->refresh();
+        $this->assertSame('paid', $payment->status);
+        $this->assertNull($payment->order_synced_at);
+        $this->assertNotNull($payment->order_sync_error);
+
+        // Lần 2: Retry -> đồng bộ thành công, xóa lỗi, ghi order_synced_at
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($callback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '00');
+
+        $payment->refresh();
+        $this->assertNotNull($payment->order_synced_at);
+        $this->assertNull($payment->order_sync_error);
+    }
+
+    public function test_vnpay_ipn_handles_order_service_conflict_when_order_expired_or_cancelled(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://order-service.test/api/internal/orders/42/payment-context' => Http::response([
+                'data' => [
+                    'id' => 42,
+                    'user_id' => $this->customer->id,
+                    'total_amount' => 325000,
+                    'status' => 'pending_payment',
+                    'reservation_expires_at' => now()->addMinutes(15)->toIso8601String(),
+                ],
+            ]),
+            'http://order-service.test/api/internal/orders/42/payment-status' => Http::response([
+                'message' => 'A cancelled or expired order cannot be marked as paid.',
+            ], 409),
+        ]);
+
+        $payment = $this->createPayment();
+        $callback = $this->signedCallback($payment);
+
+        $this->getJson('/api/payments/vnpay/ipn?'.http_build_query($callback))
+            ->assertOk()
+            ->assertJsonPath('RspCode', '02');
+
+        $payment->refresh();
+        $this->assertNull($payment->order_synced_at);
+        $this->assertNotNull($payment->order_sync_error);
     }
 
     /**

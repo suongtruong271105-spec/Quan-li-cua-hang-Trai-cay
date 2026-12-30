@@ -14,6 +14,8 @@ class InventoryReservationItem extends Model
         'inventory_batch_id',
         'fruit_id',
         'quantity_kg',
+        'is_promotion',
+        'unit_cost_per_kg',
     ];
 
     protected function casts(): array
@@ -23,6 +25,8 @@ class InventoryReservationItem extends Model
             'inventory_batch_id' => 'integer',
             'fruit_id' => 'integer',
             'quantity_kg' => 'float',
+            'is_promotion' => 'boolean',
+            'unit_cost_per_kg' => 'float',
         ];
     }
 

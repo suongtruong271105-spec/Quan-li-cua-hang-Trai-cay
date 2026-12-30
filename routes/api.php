@@ -38,13 +38,13 @@ Route::middleware('auth:api')->group(function () {
 // ==========================================
 // 2. ORDER SERVICE (Phân hệ Xử lý Đơn hàng)
 // ==========================================
-Route::prefix('orders')->group(function () {
+Route::middleware('auth:api')->prefix('orders')->group(function () {
     Route::get('/statistics', [OrderController::class, 'statistics']);
     Route::get('/', [OrderController::class, 'index']);
-    Route::post('/', [OrderController::class, 'store'])->middleware('auth:api');
+    Route::post('/', [OrderController::class, 'store']);
     Route::get('/{id}', [OrderController::class, 'show']);
-    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus'])
-        ->middleware('auth:api');
+    Route::post('/{id}/cancel', [OrderController::class, 'cancel']);
+    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus']);
 });
 
 Route::middleware('internal.service')->prefix('internal')->group(function () {
