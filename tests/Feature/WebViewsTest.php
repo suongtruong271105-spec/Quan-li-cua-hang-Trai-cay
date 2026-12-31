@@ -18,7 +18,9 @@ class WebViewsTest extends TestCase
     {
         $this->get('/register')
             ->assertOk()
-            ->assertSee('Đã đăng ký? Gửi lại mã xác nhận')
+            ->assertSee('Đã đăng ký? Xác nhận Gmail')
+            ->assertSee('Gửi mã xác nhận')
+            ->assertSee('id="verify-email-button" type="submit" disabled', false)
             ->assertSee('name="email"', false)
             ->assertSee('name="otp"', false);
     }
