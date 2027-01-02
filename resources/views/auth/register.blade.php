@@ -26,20 +26,20 @@
             <p class="notice notice-error" id="register-message" role="status" aria-live="polite"></p>
         </form>
         <button class="button button-secondary" id="show-verification-form" type="button">
-            Đã đăng ký? Gửi lại mã xác nhận
+            Đã đăng ký? Xác nhận Gmail
         </button>
         <form id="verify-email-form" class="form-grid" hidden>
             <p class="notice notice-info" id="verify-email-message" role="status" aria-live="polite">
-                Nhập mã OTP 6 số đã được gửi tới Gmail của bạn.
+                Nhập Gmail rồi bấm “Gửi mã xác nhận”. Sau khi nhận mã, nhập OTP để xác nhận.
             </p>
             <label>Email đã đăng ký
                 <input type="email" name="email" autocomplete="email" placeholder="ban@gmail.com" required>
             </label>
             <label>Mã xác nhận Gmail
-                <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>
+                <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required disabled>
             </label>
-            <button class="primary" type="submit">Xác nhận Gmail</button>
-            <button class="button-secondary" id="resend-otp-button" type="button">Gửi lại mã</button>
+            <button class="primary" id="verify-email-button" type="submit" disabled>Xác nhận Gmail</button>
+            <button class="button-secondary" id="send-verification-otp" type="button">Gửi mã xác nhận</button>
             <p class="notice notice-error" id="verify-error-message" role="status" aria-live="polite"></p>
         </form>
         <p class="form-footer">Đã có tài khoản? <a href="/login">Đăng nhập</a></p>
@@ -50,6 +50,8 @@
     <script>
         const verifyForm = document.getElementById('verify-email-form');
         const verifyMessage = document.getElementById('verify-email-message');
+        const otpInput = verifyForm.elements.otp;
+        const verifyButton = document.getElementById('verify-email-button');
 
         document.getElementById('show-verification-form').addEventListener('click', () => {
             verifyForm.hidden = false;
@@ -78,7 +80,7 @@
                 document.getElementById('register-form').hidden = true;
                 verifyForm.elements.email.value = payload.email;
                 verifyForm.hidden = false;
-                verifyForm.elements.otp.focus();
+                verifyForm.elements.email.focus();
             } catch (error) {
                 const emailErrors = error.payload?.errors?.email || [];
                 const emailIsAlreadyRegistered = emailErrors.some((emailError) =>
@@ -86,9 +88,10 @@
                 );
 
                 if (emailIsAlreadyRegistered) {
-                    message.textContent = 'Email này đã đăng ký. Nếu tài khoản chưa xác minh Gmail, hãy gửi lại mã OTP bên dưới.';
+                    message.textContent = 'Email này đã đăng ký. Nếu tài khoản chưa xác minh, hãy gửi mã OTP bên dưới.';
                     verifyForm.elements.email.value = form.elements.email.value;
                     verifyForm.hidden = false;
+                    verifyForm.elements.email.focus();
                 } else {
                     message.textContent = error.message;
                 }
@@ -121,7 +124,7 @@
             }
         });
 
-        document.getElementById('resend-otp-button').addEventListener('click', async (event) => {
+        document.getElementById('send-verification-otp').addEventListener('click', async (event) => {
             const button = event.currentTarget;
             const message = document.getElementById('verify-error-message');
             button.disabled = true;
@@ -134,7 +137,11 @@
                     body: { email: verifyForm.elements.email.value },
                 });
                 message.textContent = '';
-                verifyMessage.textContent = 'Đã gửi lại mã xác nhận. Mã mới có hiệu lực trong 10 phút.';
+                otpInput.disabled = false;
+                verifyButton.disabled = false;
+                button.textContent = 'Gửi lại mã';
+                verifyMessage.textContent = 'Mã xác nhận đã được gửi. Mã có hiệu lực trong 10 phút.';
+                otpInput.focus();
             } catch (error) {
                 verifyMessage.textContent = error.message;
                 verifyMessage.classList.add('notice-error');

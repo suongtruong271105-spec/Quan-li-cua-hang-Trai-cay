@@ -38,6 +38,9 @@
                 @endif
                 
             <a class="nav-link {{ request()->is('admin/orders*') ? 'active' : '' }}" href="/admin/orders">Đơn hàng</a>
+            <a class="nav-link {{ request()->is('admin/payments*') ? 'active' : '' }}" href="/admin/payments">Thanh toán</a>
+            <a class="nav-link {{ request()->is('admin/expenses*') ? 'active' : '' }}" href="/admin/expenses">Chi phí</a>
+            <a class="nav-link {{ request()->is('admin/analytics*') ? 'active' : '' }}" href="/admin/analytics">Thống kê</a>
             <a class="nav-link {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">Người dùng</a>
 
             <span class="nav-identity" data-auth-identity></span>

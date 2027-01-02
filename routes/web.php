@@ -43,6 +43,10 @@ Route::get('/admin/orders', function () {
     return view('admin.orders');
 })->name('admin.orders');
 
+Route::view('/admin/payments', 'admin.payments')->name('admin.payments');
+Route::view('/admin/expenses', 'admin.expenses')->name('admin.expenses');
+Route::view('/admin/analytics', 'admin.analytics')->name('admin.analytics');
+
 // =====================================
 // ADMIN - PRODUCT MANAGEMENT
 // =====================================

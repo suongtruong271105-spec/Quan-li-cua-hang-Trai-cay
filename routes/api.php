@@ -4,6 +4,7 @@ use App\PaymentService\Controllers\PaymentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use InventoryService\Controllers\InventoryController;
+use OrderService\Controllers\ExpenseController;
 use OrderService\Controllers\OrderController;
 use ProductService\Controllers\ProductController;
 use UserService\Controllers\AuthController;
@@ -24,7 +25,7 @@ Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware
 Route::post('/resend-verification-otp', [AuthController::class, 'resendVerificationOtp'])->middleware('throttle:3,1');
 
 Route::middleware('auth:api')->group(function () {
-    Route::get('/me', fn(Request $request) => response()->json([
+    Route::get('/me', fn (Request $request) => response()->json([
         'user' => $request->user('api'),
     ]));
 
@@ -38,13 +39,21 @@ Route::middleware('auth:api')->group(function () {
 // ==========================================
 // 2. ORDER SERVICE (Phân hệ Xử lý Đơn hàng)
 // ==========================================
-Route::prefix('orders')->group(function () {
+Route::middleware('auth:api')->prefix('orders')->group(function () {
     Route::get('/statistics', [OrderController::class, 'statistics']);
+    Route::get('/analytics', [OrderController::class, 'statistics']);
     Route::get('/', [OrderController::class, 'index']);
-    Route::post('/', [OrderController::class, 'store'])->middleware('auth:api');
+    Route::post('/', [OrderController::class, 'store']);
     Route::get('/{id}', [OrderController::class, 'show']);
-    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus'])
-        ->middleware('auth:api');
+    Route::post('/{id}/cancel', [OrderController::class, 'cancel']);
+    Route::match(['put', 'patch'], '/{id}/status', [OrderController::class, 'updateStatus']);
+});
+
+Route::middleware('auth:api')->prefix('expenses')->group(function () {
+    Route::get('/', [ExpenseController::class, 'index']);
+    Route::post('/', [ExpenseController::class, 'store']);
+    Route::match(['put', 'patch'], '/{id}', [ExpenseController::class, 'update'])->whereNumber('id');
+    Route::delete('/{id}', [ExpenseController::class, 'destroy'])->whereNumber('id');
 });
 
 Route::middleware('internal.service')->prefix('internal')->group(function () {
@@ -67,8 +76,11 @@ Route::prefix('payments')->group(function () {
     Route::get('/vnpay/ipn', [PaymentController::class, 'vnpayIpn']);
 
     Route::middleware('auth:api')->group(function () {
+        Route::get('/', [PaymentController::class, 'index']);
+        Route::get('/reconciliation', [PaymentController::class, 'index']);
         Route::post('/', [PaymentController::class, 'store']);
         Route::get('/{paymentId}', [PaymentController::class, 'show'])->whereNumber('paymentId');
+        Route::post('/{paymentId}/resync', [PaymentController::class, 'resync'])->whereNumber('paymentId');
     });
 });
 

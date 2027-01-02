@@ -52,6 +52,12 @@ class UserServiceTest extends TestCase
             ->assertJsonPath('verification_required', true)
             ->assertJsonPath('email', 'customer@example.com');
 
+        Mail::assertNothingSent();
+
+        $this->postJson('/api/resend-verification-otp', [
+            'email' => 'customer@example.com',
+        ])->assertOk();
+
         Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail): bool {
             return $mail->hasTo('customer@example.com')
                 && strlen($mail->otp) === 6;
@@ -75,6 +81,10 @@ class UserServiceTest extends TestCase
             'password' => 'correct-password',
             'password_confirmation' => 'correct-password',
         ])->assertCreated();
+
+        $this->postJson('/api/resend-verification-otp', [
+            'email' => 'verified@example.com',
+        ])->assertOk();
 
         $otp = null;
         Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail) use (&$otp): bool {
@@ -109,6 +119,10 @@ class UserServiceTest extends TestCase
             'password' => 'correct-password',
             'password_confirmation' => 'correct-password',
         ])->assertCreated();
+
+        $this->postJson('/api/resend-verification-otp', [
+            'email' => 'unverified@example.com',
+        ])->assertOk();
 
         $otp = null;
         Mail::assertSent(EmailVerificationOtpMail::class, function (EmailVerificationOtpMail $mail) use (&$otp): bool {

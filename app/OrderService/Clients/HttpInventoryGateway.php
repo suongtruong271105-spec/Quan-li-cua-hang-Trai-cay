@@ -3,20 +3,25 @@
 namespace App\OrderService\Clients;
 
 use App\OrderService\Contracts\InventoryGateway;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 class HttpInventoryGateway implements InventoryGateway
 {
-    public function reserve(int $orderId, array $items): void
+    public function reserve(int $orderId, array $items): array
     {
-        $this->send(
+        $response = $this->send(
             '/internal/inventory/reservations',
             [
                 'order_id' => $orderId,
                 'items' => $items,
             ],
         );
+
+        $reservedItems = $response->json('data.items');
+
+        return is_array($reservedItems) ? $reservedItems : [];
     }
 
     public function confirm(int $orderId): void
@@ -59,7 +64,7 @@ class HttpInventoryGateway implements InventoryGateway
     /**
      * @param  array<string, mixed>|null  $payload
      */
-    private function send(string $path, ?array $payload = null): void
+    private function send(string $path, ?array $payload = null): Response
     {
         $token = (string) config('services.internal.token', '');
         if ($token === '') {
@@ -81,6 +86,8 @@ class HttpInventoryGateway implements InventoryGateway
                 $response->status(),
             );
         }
+
+        return $response;
     }
 
     private function baseUrl(): string

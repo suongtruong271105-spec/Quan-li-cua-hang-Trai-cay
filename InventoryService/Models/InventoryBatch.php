@@ -24,18 +24,27 @@ class InventoryBatch extends Model
         'expiry_date',
         'status',
         'promotion_id',
+        'is_promotion',
+        'cost_price_per_kg',
+        'promotion_price_per_kg',
     ];
 
-    protected $casts = [
-        'fruit_id'            => 'integer',
-        'initial_quantity_kg' => 'float',
-        'quantity_kg'         => 'float',
-        'unit_cost'           => 'float',
-        'total_cost'          => 'float',
-        'import_date'         => 'date:Y-m-d',
-        'expiry_date'         => 'date:Y-m-d',
-        'promotion_id'        => 'integer',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'fruit_id' => 'integer',
+            'initial_quantity_kg' => 'float',
+            'quantity_kg' => 'float',
+            'unit_cost' => 'float',
+            'total_cost' => 'float',
+            'import_date' => 'date:Y-m-d',
+            'expiry_date' => 'date:Y-m-d',
+            'promotion_id' => 'integer',
+            'is_promotion' => 'boolean',
+            'cost_price_per_kg' => 'float',
+            'promotion_price_per_kg' => 'float',
+        ];
+    }
 
     public function disposals()
     {

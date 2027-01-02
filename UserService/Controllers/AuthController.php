@@ -38,13 +38,10 @@ class AuthController extends Controller
             'role' => $validated['role'] ?? 'customer',
         ]);
 
-        $this->sendVerificationOtp($user);
-
         return response()->json([
-            'message' => 'Mã xác nhận đã được gửi tới Gmail của bạn.',
+            'message' => 'Tài khoản đã được tạo. Vui lòng gửi mã xác nhận tới Gmail.',
             'verification_required' => true,
             'email' => $user->email,
-            'expires_in_minutes' => 10,
         ], 201);
     }
 

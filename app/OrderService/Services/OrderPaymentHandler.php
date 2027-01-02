@@ -12,10 +12,11 @@ class OrderPaymentHandler
 {
     public function __construct(
         private readonly InventoryGateway $inventory,
+        private readonly OrderStateMachine $stateMachine,
     ) {}
 
     /**
-     * @return array{id: int, user_id: int, total_amount: int, status: string}
+     * @return array{id: int, user_id: int, total_amount: int, status: string, reservation_expires_at: string}
      */
     public function paymentContext(int $orderId): array
     {
@@ -24,7 +25,7 @@ class OrderPaymentHandler
             throw (new ModelNotFoundException)->setModel(Order::class, [$orderId]);
         }
 
-        if ($order->status !== 'pending_payment') {
+        if ($order->status !== OrderStateMachine::STATUS_PENDING_PAYMENT) {
             throw new DomainException('This order is not awaiting payment.');
         }
 
@@ -64,14 +65,15 @@ class OrderPaymentHandler
         }
 
         if ($paymentStatus === 'paid') {
-            if (in_array($order->status, ['cancelled', 'expired'], true)) {
+            if (in_array($order->status, [OrderStateMachine::STATUS_CANCELLED, OrderStateMachine::STATUS_EXPIRED], true)) {
                 throw new DomainException('A cancelled or expired order cannot be marked as paid.');
             }
 
             if ($order->payment_status !== 'paid') {
+                $this->stateMachine->assertCanTransition($order->status, OrderStateMachine::STATUS_PROCESSING);
                 $this->inventory->confirm($orderId);
                 $order->payment_status = 'paid';
-                $order->status = 'processing';
+                $order->status = OrderStateMachine::STATUS_PROCESSING;
                 $order->save();
             }
         } elseif ($order->payment_status !== 'paid') {
@@ -88,7 +90,7 @@ class OrderPaymentHandler
 
         foreach (
             Order::query()
-                ->where('status', 'pending_payment')
+                ->where('status', OrderStateMachine::STATUS_PENDING_PAYMENT)
                 ->lazyById(100) as $order
         ) {
             try {
@@ -110,8 +112,8 @@ class OrderPaymentHandler
     {
         $this->inventory->release((int) $order->id);
 
-        if ($order->status === 'pending_payment') {
-            $order->update(['status' => 'expired']);
+        if ($this->stateMachine->canTransition($order->status, OrderStateMachine::STATUS_EXPIRED)) {
+            $order->update(['status' => OrderStateMachine::STATUS_EXPIRED]);
         }
     }
 }
